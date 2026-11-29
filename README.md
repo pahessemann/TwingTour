@@ -66,6 +66,8 @@ docker run -p 8010:8010 -e EUROTWINGO_SECRET=une-valeur-longue -v eurotwingo-dat
 
 Le serveur est prevu pour tourner derriere un reverse proxy qui gere le HTTPS. Un seul processus doit ecrire dans la base SQLite.
 
+Production : le jeu tourne sur Fly.io (https://twingtour.fly.dev), configure par fly.toml. Une seule machine a Paris, base sur le volume eurotwingo_data, secret EUROTWINGO_SECRET stocke dans les secrets Fly. Pour redeployer : fly deploy --ha=false.
+
 ## Commandes utiles
 
 Le `Makefile` regroupe les taches principales.
