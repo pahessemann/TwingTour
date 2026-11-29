@@ -1,5 +1,5 @@
-PYTHON ?= C:/Users/paulh/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe
-NODE ?= C:/Users/paulh/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe
+PYTHON ?= python
+NODE ?= node
 
 .PHONY: help run test check check-js map logs clean
 
@@ -22,6 +22,7 @@ test:
 check-js:
 	"$(NODE)" --check frontend/components/MapView.js
 	"$(NODE)" --check frontend/assets/europeCountries.js
+	"$(NODE)" --check frontend/services/html.js
 	"$(NODE)" --check tools/generate_europe_pixel_map.js
 
 check: check-js test
