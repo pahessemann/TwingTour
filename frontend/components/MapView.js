@@ -162,15 +162,6 @@ function routeDirection(route, currentNodeId, nodesById, canAct, diceRemaining) 
 }
 
 
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-
 function playerInitials(player) {
   const label = player.display_name || player.email || "Joueur";
   return escapeHtml(label.trim().slice(0, 2).toUpperCase() || "J");
