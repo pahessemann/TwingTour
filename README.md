@@ -17,7 +17,7 @@ Jeu web tour par tour dans lequel chaque joueur pilote une Renault Twingo sur un
 ### Windows, environnement actuel
 
 ```powershell
-cd "C:\Users\paulh\OneDrive\Documents\New project"
+cd "chemin\vers\TwingTour"
 .\run_server.cmd
 ```
 
@@ -30,8 +30,8 @@ http://127.0.0.1:8010/
 ### Windows, commande directe
 
 ```powershell
-cd "C:\Users\paulh\OneDrive\Documents\New project"
-& "C:\Users\paulh\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" app.py
+cd "chemin\vers\TwingTour"
+python app.py
 ```
 
 ### Linux / macOS
@@ -47,6 +47,24 @@ Si `make` est disponible :
 ```bash
 make PYTHON=python3 NODE=node run
 ```
+
+## Configuration et deploiement
+
+Variables d'environnement reconnues par le serveur :
+
+- EUROTWINGO_SECRET : cle de signature des jetons de connexion. A definir en production. Sinon, un secret temporaire est genere au demarrage et les connexions sont perdues a chaque redemarrage.
+- EUROTWINGO_HOST : adresse d'ecoute, 127.0.0.1 par defaut. Mettre 0.0.0.0 dans un conteneur.
+- PORT : port d'ecoute, 8010 par defaut.
+- EUROTWINGO_DB_PATH : chemin du fichier SQLite.
+
+Avec Docker :
+
+```bash
+docker build -t eurotwingo .
+docker run -p 8010:8010 -e EUROTWINGO_SECRET=une-valeur-longue -v eurotwingo-data:/data eurotwingo
+```
+
+Le serveur est prevu pour tourner derriere un reverse proxy qui gere le HTTPS. Un seul processus doit ecrire dans la base SQLite.
 
 ## Commandes utiles
 
@@ -67,7 +85,7 @@ Sur l'environnement Windows Codex, `make` n'est pas installe. Utiliser les comma
 ## Tests
 
 ```powershell
-& "C:\Users\paulh\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" -m unittest discover -s tests
+python -m unittest discover -s tests
 ```
 
 Equivalent Linux :

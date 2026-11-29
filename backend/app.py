@@ -1,5 +1,7 @@
 import json
 import mimetypes
+import os
+import traceback
 from dataclasses import dataclass
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -7,12 +9,16 @@ from urllib.parse import urlparse
 
 from backend.database.db import Database
 from backend.models.errors import ApiError
+from backend.services.rate_limit import RateLimiter
 from backend.routes import auth_routes, game_routes
 from backend.routes.realtime_routes import handle_websocket
 
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_ROOT = ROOT / "frontend"
+MAX_BODY_BYTES = 64 * 1024
+AUTH_PATHS = {"/api/auth/login", "/api/auth/register"}
+AUTH_RATE_LIMIT = RateLimiter(limit=20, window_seconds=60)
 
 
 @dataclass
@@ -53,9 +59,6 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
         print("[EuroTwingo]", format % args)
 
     def end_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         super().end_headers()
 
     def do_OPTIONS(self):
@@ -76,7 +79,9 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
         self._handle_api("POST")
 
     def _read_json(self):
-        length = int(self.headers.get("Content-Length", "0"))
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length > MAX_BODY_BYTES:
+            raise ApiError(413, "Requete trop volumineuse.")
         if length <= 0:
             return {}
         raw = self.rfile.read(length).decode("utf-8")
@@ -90,6 +95,8 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
     def _handle_api(self, method):
         parsed = urlparse(self.path)
         try:
+            if parsed.path in AUTH_PATHS and not AUTH_RATE_LIMIT.allow((self.client_address[0], parsed.path)):
+                raise ApiError(429, "Trop de tentatives. Reessayez dans une minute.")
             with self.db.session() as conn:
                 request = RequestContext(
                     conn=conn,
@@ -102,8 +109,9 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
             self._send_json(200, {"ok": True, "data": payload})
         except ApiError as exc:
             self._send_json(exc.status_code, {"ok": False, "error": exc.message, "details": exc.details})
-        except Exception as exc:
-            self._send_json(500, {"ok": False, "error": "Erreur serveur.", "details": {"type": exc.__class__.__name__, "message": str(exc)}})
+        except Exception:
+            traceback.print_exc()
+            self._send_json(500, {"ok": False, "error": "Erreur serveur."})
 
     def _send_json(self, status, payload):
         body = json.dumps(payload).encode("utf-8")
@@ -143,7 +151,11 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
             self._send_json(exc.status_code, {"ok": False, "error": exc.message})
 
 
-def run(host="127.0.0.1", port=8010):
+def run(host=None, port=None):
+    host = host or os.environ.get("EUROTWINGO_HOST", "127.0.0.1")
+    port = port or int(os.environ.get("PORT", "8010"))
+    if not os.environ.get("EUROTWINGO_SECRET"):
+        print("[EuroTwingo] EUROTWINGO_SECRET absent : secret temporaire, les connexions sont perdues au redemarrage.")
     EuroTwingoHandler.db.init()
     server = ThreadingHTTPServer((host, port), EuroTwingoHandler)
     print(f"EuroTwingo roule sur http://{host}:{port}")

@@ -1,3 +1,4 @@
+import { escapeHtml } from "../services/html.js";
 import { cityName } from "../services/state.js";
 
 
@@ -24,9 +25,9 @@ export function HUD(user, progression) {
   return `
     <header class="hud">
       <div class="hud-player">
-        <span class="hud-avatar">${user.display_name.slice(0, 2).toUpperCase()}</span>
+        <span class="hud-avatar">${escapeHtml(user.display_name.slice(0, 2).toUpperCase())}</span>
         <div>
-          <strong>${user.display_name}</strong>
+          <strong>${escapeHtml(user.display_name)}</strong>
           <span>${cityName(progression.current_node_id)}</span>
         </div>
       </div>

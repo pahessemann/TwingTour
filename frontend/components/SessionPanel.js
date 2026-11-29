@@ -1,3 +1,4 @@
+import { escapeHtml } from "../services/html.js";
 function taskMarkup(task, enabled, hasActiveMission, currentUserId) {
   const done = Boolean(task.completed_by);
   const activeByMe = String(task.active_by) === String(currentUserId);
@@ -28,7 +29,7 @@ function playerMarkup(player, currentUserId) {
   return `
     <article class="lobby-player ${player.user_id === currentUserId ? "is-me" : ""}">
       <span>${player.user_id === currentUserId ? "Vous" : "Pilote"}</span>
-      <strong>${player.display_name}</strong>
+      <strong>${escapeHtml(player.display_name)}</strong>
       <em>${player.spawn_node_id || player.current_node_id}</em>
     </article>
   `;
@@ -44,7 +45,7 @@ function standings(session) {
   const rows = session.final_standings || [];
   return rows.map((row, index) => `
     <div class="standing-row">
-      <strong>${index + 1}. ${row.display_name}</strong>
+      <strong>${index + 1}. ${escapeHtml(row.display_name)}</strong>
       <span>Score ${row.final_score} (${row.penalty} malus)</span>
     </div>
   `).join("");
@@ -58,7 +59,7 @@ function leaderboard(session) {
       <span class="eyebrow">Leaderboard</span>
       ${rows.length ? rows.map((row, index) => `
         <div class="leaderboard-row">
-          <strong>${index + 1}. ${row.display_name}</strong>
+          <strong>${index + 1}. ${escapeHtml(row.display_name)}</strong>
           <span>${row.score} pts</span>
         </div>
       `).join("") : `<p class="empty-state">Aucun score.</p>`}
@@ -81,7 +82,7 @@ function contractPanel(session) {
       <span class="eyebrow">Evenement rare</span>
       ${active.length ? active.map((contract) => `
         <article class="contract-card">
-          <strong>${contract.title}</strong>
+          <strong>${escapeHtml(contract.title)}</strong>
           <p>${contract.description}</p>
           <div class="task-rewards">
             <span>${contract.target_city}, ${contract.target_country}</span>
@@ -91,7 +92,7 @@ function contractPanel(session) {
           </div>
         </article>
       `).join("") : `<p class="empty-state">Aucun contrat public actif. Ils apparaissent rarement au debut d'une manche.</p>`}
-      ${claimed.length ? `<div class="mini-history">${claimed.map((contract) => `<span>${contract.title}: ${contract.claimed_by_name || "reclame"}</span>`).join("")}</div>` : ""}
+      ${claimed.length ? `<div class="mini-history">${claimed.map((contract) => `<span>${escapeHtml(contract.title)}: ${escapeHtml(contract.claimed_by_name || "reclame")}</span>`).join("")}</div>` : ""}
     </div>
   `;
 }
@@ -105,7 +106,7 @@ function tourPanel(session) {
       <span class="eyebrow">Tour d'Europe</span>
       ${session.players.map((player) => `
         <div class="tour-row ${player.user_id === session.current_turn_user_id ? "is-current-turn" : ""}">
-          <strong>${player.display_name}</strong>
+          <strong>${escapeHtml(player.display_name)}</strong>
           <span>${player.visited_countries_count || 0}/${target} pays</span>
         </div>
       `).join("")}
@@ -123,7 +124,7 @@ function interactionPanel(session, lockedTurns) {
       <span class="eyebrow">Interactions</span>
       ${others.map((player) => `
         <article class="interaction-row">
-          <strong>${player.display_name}</strong>
+          <strong>${escapeHtml(player.display_name)}</strong>
           <div>
             <button class="ghost-button" data-player-interaction="gift_coins" data-target-user-id="${player.user_id}" ${canAct ? "" : "disabled"} type="button">+10 pieces</button>
             <button class="ghost-button" data-player-interaction="gift_fuel" data-target-user-id="${player.user_id}" ${canAct ? "" : "disabled"} type="button">+5L</button>
@@ -153,7 +154,7 @@ function sessionRow(session) {
   const actionLabel = isMember ? "Ouvrir" : "Rejoindre";
   return `
     <button class="session-row" ${actionAttr} type="button">
-      <strong>${session.name}</strong>
+      <strong>${escapeHtml(session.name)}</strong>
       <span>${session.code} - ${visibility} - ${modeLabel(session.game_mode)} - ${session.status} - ${actionLabel}</span>
     </button>
   `;
@@ -214,7 +215,7 @@ export function SessionPanel(sessions, currentSession, spawns = [], cityMissions
         <div class="panel-heading">
           <div>
             <span class="eyebrow">Partie terminee</span>
-            <h2>${currentSession.name}</h2>
+            <h2>${escapeHtml(currentSession.name)}</h2>
           </div>
           <button class="icon-button" title="Quitter la partie" aria-label="Quitter la partie" data-action="leave-session" type="button">X</button>
         </div>
@@ -234,7 +235,7 @@ export function SessionPanel(sessions, currentSession, spawns = [], cityMissions
         <div class="lobby-room-hero">
           <div>
             <span class="eyebrow">Salon ${currentSession.code}</span>
-            <h2>${currentSession.name}</h2>
+            <h2>${escapeHtml(currentSession.name)}</h2>
             <p>${currentSession.players.length}/${currentSession.max_players} pilotes prets a partir. Mode ${modeLabel(currentSession.game_mode)}.</p>
           </div>
           <button class="icon-button" title="Quitter la partie" aria-label="Quitter la partie" data-action="leave-session" type="button">X</button>
@@ -273,13 +274,13 @@ export function SessionPanel(sessions, currentSession, spawns = [], cityMissions
       <div class="panel-heading">
         <div>
           <span class="eyebrow">Code ${currentSession.code}</span>
-          <h2>${currentSession.name}</h2>
+          <h2>${escapeHtml(currentSession.name)}</h2>
         </div>
         <button class="ghost-button" data-action="leave-session" type="button">Changer</button>
       </div>
       <div class="turn-box ${currentSession.is_my_turn ? "is-active" : ""}">
         <span>Tour ${currentSession.turn_number} - Manche ${currentSession.round_number}</span>
-        <strong>${currentSession.is_my_turn && lockedTurns ? `Mission en cours: ${lockedTurns} tour restant` : `${currentSession.current_player?.display_name || "En attente"} ${currentSession.status === "closing" ? "- derniere manche" : ""}`}</strong>
+        <strong>${currentSession.is_my_turn && lockedTurns ? `Mission en cours: ${lockedTurns} tour restant` : `${escapeHtml(currentSession.current_player?.display_name || "En attente")} ${currentSession.status === "closing" ? "- derniere manche" : ""}`}</strong>
         ${currentSession.me?.dice_remaining ? `<em>De ${currentSession.me.turn_roll}: ${currentSession.me.dice_remaining} case(s) restantes</em>` : ""}
       </div>
       <div class="player-strip">

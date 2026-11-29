@@ -1,0 +1,10 @@
+.git
+**/__pycache__
+*.pyc
+*.sqlite
+*.sqlite-*
+backend/database/*.sqlite*
+tests/.tmp
+.tools
+server.out.log
+server.err.log
