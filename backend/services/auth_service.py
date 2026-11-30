@@ -10,7 +10,7 @@ from backend.models.errors import ApiError
 from backend.services.progression_service import serialize_progression, sync_unlocks_and_achievements
 
 
-TOKEN_SECRET = os.environ.get("EUROTWINGO_SECRET", "eurotwingo-dev-secret-change-me")
+TOKEN_SECRET = os.environ.get("EUROTWINGO_SECRET") or secrets.token_urlsafe(48)
 TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
 DEFAULT_SKIN_SLUG = "twingo-bleu-mediterranee"
 

@@ -1,3 +1,4 @@
+import { escapeHtml } from "../services/html.js";
 import { EUROPE_COUNTRY_LABELS, EUROPE_COUNTRY_PATHS } from "../assets/europeCountries.js";
 
 const NODE_TYPES = {
@@ -284,7 +285,7 @@ function mapLeaderboard(session) {
       <div class="map-leaderboard-list">
         ${rows.length ? rows.slice(0, 5).map((row, index) => `
           <div class="map-leaderboard-row ${String(row.user_id) === String(session?.current_turn_user_id) ? "is-current-turn" : ""}">
-            <strong>${index + 1}. ${row.display_name}</strong>
+            <strong>${index + 1}. ${escapeHtml(row.display_name)}</strong>
             <span>${row.score} pts${String(row.user_id) === String(session?.current_turn_user_id) ? " · tour" : ""}</span>
           </div>
         `).join("") : `<span class="empty-inline">Aucun score</span>`}
