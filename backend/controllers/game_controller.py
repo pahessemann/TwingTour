@@ -1,4 +1,5 @@
 from backend.controllers.auth_controller import require_user
+from backend.services.bot_service import add_bot, advance_bots_for_user, remove_bot
 from backend.services.card_service import apply_special_card, complete_trajet_card, discard_trajet_card, draw_cards, get_catalog, get_history, get_user_inventory
 from backend.services.game_service import move
 from backend.services.map_service import get_map
@@ -81,7 +82,18 @@ def history(request):
 
 def sessions(request):
     user = require_user(request)
+    advance_bots_for_user(request.conn, user["id"], 1)
     return {"sessions": list_sessions(request.conn, user["id"])}
+
+
+def add_session_bot(request):
+    user = require_user(request)
+    return add_bot(request.conn, user["id"], request.json.get("session_code"), request.json.get("level") or "normal")
+
+
+def remove_session_bot(request):
+    user = require_user(request)
+    return remove_bot(request.conn, user["id"], request.json.get("session_code"), request.json.get("bot_user_id"))
 
 
 def create_game_session(request):
@@ -109,7 +121,7 @@ def get_game_session(request):
 
 def end_turn(request):
     user = require_user(request)
-    return finish_turn(request.conn, user["id"], request.json.get("session_code"), "pass", "Tour passe.")
+    return finish_turn(request.conn, user["id"], request.json.get("session_code"), "pass", "Tour passé.")
 
 
 def roll_session_die(request):

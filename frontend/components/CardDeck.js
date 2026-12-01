@@ -1,4 +1,7 @@
+import { escapeHtml } from "../services/html.js";
 import { cityName } from "../services/state.js";
+import { displayCity, displayCountry } from "./BoardArt.js";
+import { tripPoints, tripRibbon } from "./CardPopup.js";
 
 
 function requiredCities(card) {
@@ -10,13 +13,13 @@ function requiredCities(card) {
 
 
 function trajetXp(card) {
-  return Math.max(1, Math.round((card?.trajet?.distance_hint || 0) / 100));
+  return card?.trajet?.reward_xp || Math.max(1, Math.round((card?.trajet?.distance_hint || 0) / 100));
 }
 
 
 function cardActions(card) {
   if (card.status === "completed") {
-    return `<button class="ghost-button" disabled type="button">Validee</button>`;
+    return `<button class="ghost-button" disabled type="button">Validée</button>`;
   }
   if (card.type === "trajet") {
     return `
@@ -30,17 +33,24 @@ function cardActions(card) {
 }
 
 
+function cardTitle(card) {
+  const ids = card.trajet?.city_ids || [];
+  if (ids.length >= 2) return escapeHtml(displayCity(cityName(ids[0]))) + " &rarr; " + escapeHtml(displayCity(cityName(ids[ids.length - 1])));
+  return escapeHtml(card.name);
+}
+
+
 function cardMarkup(card) {
+  const kind = card.type === "trajet" ? (card.trajet?.kind === "long" ? "Long trajet" : "Trajet court") : card.type === "malus" ? "Malus" : "Bonus";
   return `
     <article class="game-card ${card.type} ${card.status === "completed" ? "is-done" : ""}">
       <div class="card-topline">
-        <span>${card.type}</span>
-        <strong>${card.rarity}</strong>
+        <span>${kind}</span>
+        <strong>${escapeHtml(card.rarity || "")}</strong>
       </div>
-      <h3>${card.name}</h3>
-      <p>${card.description}</p>
-      ${card.trajet ? `<div class="city-tags">${requiredCities(card)}</div>` : ""}
-      ${card.trajet ? `<div class="task-rewards"><span>${card.trajet.distance_hint} km</span><span>${trajetXp(card)} XP</span></div>` : ""}
+      <h3>${cardTitle(card)}</h3>
+      ${card.trajet ? tripRibbon(card, 4) : `<p>${escapeHtml(card.description || "")}</p>`}
+      ${card.trajet ? `<div class="task-rewards"><span>${card.trajet.distance_hint} km</span><span>+${tripPoints(card)} PV</span><span>+${tripPoints(card) * 10} pièces</span><span>${trajetXp(card)} XP</span></div>` : ""}
       ${cardActions(card)}
     </article>
   `;
@@ -49,10 +59,10 @@ function cardMarkup(card) {
 
 function missionTypeLabel(mission) {
   if (mission.mission_type === "deplacement") return `Vers ${mission.target_node_id}`;
-  if (mission.mission_type === "teleport_capital") return `Teleport capitale ${mission.target_node_id}`;
-  if (mission.mission_type === "teleport_random") return `Teleport mystere ${mission.target_node_id}`;
-  if (mission.mission_type === "meteo_double") return "Double de immediat";
-  if (mission.mission_type === "meteo_block") return "Intemperies";
+  if (mission.mission_type === "teleport_capital") return `Téléportation capitale ${mission.target_node_id}`;
+  if (mission.mission_type === "teleport_random") return `Téléportation mystère ${mission.target_node_id}`;
+  if (mission.mission_type === "meteo_double") return "Double dé immédiat";
+  if (mission.mission_type === "meteo_block") return "Intempéries";
   return "Immobilisation";
 }
 
@@ -61,16 +71,16 @@ function missionMarkup(mission, active, canAct) {
   return `
     <article class="mission-card ${active ? "is-active" : "is-done"}">
       <div class="card-topline">
-        <span>${mission.country}</span>
+        <span>${displayCountry(mission.country)}</span>
         <strong>${mission.difficulty}</strong>
       </div>
       <h3>${mission.title}</h3>
       <p>${mission.city} - ${mission.description}</p>
       <div class="task-rewards">
         <span>${missionTypeLabel(mission)}</span>
-        <span>+${mission.reward_coins} pieces</span>
+        <span>+${mission.reward_coins} pièces</span>
         <span>+${mission.reward_xp} XP</span>
-        <span>+${mission.reward_durability || 0} durabilite</span>
+        <span>+${mission.reward_durability || 0} durabilité</span>
         <span>${mission.duration_turns || 1} tour${(mission.duration_turns || 1) > 1 ? "s" : ""}</span>
       </div>
       ${active ? `<button class="primary-button" data-complete-task="${mission.difficulty}" ${canAct ? "" : "disabled"} type="button">Realiser</button>` : `<button class="ghost-button" disabled type="button">Finie</button>`}
@@ -110,7 +120,7 @@ function trajetsPanel(activeTrajets, completedTrajets) {
     <div class="panel-heading compact">
       <div>
         <span class="eyebrow">Trajets</span>
-        <h2>A terminer</h2>
+        <h2>À terminer</h2>
       </div>
     </div>
     <div class="cards-grid">
@@ -118,7 +128,7 @@ function trajetsPanel(activeTrajets, completedTrajets) {
     </div>
     <div class="panel-heading compact">
       <div>
-        <span class="eyebrow">Archive</span>
+        <span class="eyebrow">Archives</span>
         <h2>Trajets de la partie</h2>
       </div>
     </div>
@@ -155,7 +165,7 @@ function specialsPanel(activeSpecials, completedSpecials) {
 
 function nodeLabel(map, nodeId) {
   const node = map?.nodes?.find((item) => item.id === nodeId);
-  return node ? `${node.city}, ${node.country}` : nodeId;
+  return node ? `${displayCity(node.city)}, ${displayCountry(node.country)}` : nodeId;
 }
 
 
@@ -174,8 +184,8 @@ function carpoolerMarkup(carpooler, map, session) {
       <h3>${carpooler.name}</h3>
       <p>${nodeLabel(map, carpooler.start_node_id)} vers ${nodeLabel(map, carpooler.destination_node_id)}</p>
       <div class="task-rewards">
-        <span>+${carpooler.reward_coins || 0} pieces</span>
-        <span>+${carpooler.reward_durability || 0} durabilite</span>
+        <span>+${carpooler.reward_coins || 0} pièces</span>
+        <span>+${carpooler.reward_durability || 0} durabilité</span>
         <span>${carpooler.min_turns || 2} tours min.</span>
         ${carpooler.status === "waiting" ? `<span>${atStartCity ? "Rencontre ici" : "A rencontrer"}</span>` : ""}
       </div>
@@ -214,11 +224,11 @@ function carpoolingPanel(session, map) {
     <div class="panel-heading compact">
       <div>
         <span class="eyebrow">A trouver</span>
-        <h2>Points de depart</h2>
+        <h2>Points de départ</h2>
       </div>
     </div>
     <div class="cards-grid compact-cards">
-      ${waitingElsewhere.length ? waitingElsewhere.map((item) => carpoolerMarkup(item, map, session)).join("") : `<p class="empty-state">Aucun autre depart connu.</p>`}
+      ${waitingElsewhere.length ? waitingElsewhere.map((item) => carpoolerMarkup(item, map, session)).join("") : `<p class="empty-state">Aucun autre départ connu.</p>`}
     </div>
     <div class="mini-history">
       ${delivered.length ? delivered.map((item) => `<span>${item.name} depose</span>`).join("") : `<span>Aucun depot</span>`}
@@ -266,7 +276,7 @@ export function CardDeck(inventory, session, tab = "trajets", map = { nodes: [] 
       </div>
       <div class="inventory-rule">
         <strong>${activeTrajets.length}/3</strong>
-        <span>trajets actifs. Pioche limitee a 1 long et 2 courts par tour.</span>
+        <span>trajets actifs. Pioche limitée à 1 long et 2 courts par tour.</span>
       </div>
       ${safeTab === "trajets" ? trajetsPanel(activeTrajets, completedTrajets) : ""}
       ${safeTab === "specials" ? specialsPanel(activeSpecials, completedSpecials) : ""}

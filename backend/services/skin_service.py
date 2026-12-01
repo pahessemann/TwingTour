@@ -5,7 +5,7 @@ from backend.models.errors import ApiError
 from backend.services.progression_service import get_progression, serialize_progression, update_progression
 
 
-DEFAULT_SKIN_SLUG = "twingo-bleu-mediterranee"
+DEFAULT_SKIN_SLUG = "twingo-jaune-indien"
 RARITY_ORDER = ["Commun", "Peu commun", "Rare", "Epique", "Legendaire", "Mythique"]
 LOOTBOX_WEIGHTS = {
     "Commun": 52,
@@ -96,7 +96,7 @@ def list_skins(conn, user_id):
 def equip_skin(conn, user_id, slug):
     counts = _owned_counts(conn, user_id)
     if counts.get(slug, 0) <= 0:
-        raise ApiError(403, "Skin non debloque.")
+        raise ApiError(403, "Skin non débloqué.")
     skin = conn.execute("SELECT * FROM skins WHERE slug = ?", (slug,)).fetchone()
     if not skin:
         raise ApiError(404, "Skin introuvable.")
@@ -173,7 +173,7 @@ def fuse_skin(conn, user_id, slug):
     except ValueError as exc:
         raise ApiError(400, "Rareté inconnue pour ce skin.") from exc
     if rarity_index >= len(RARITY_ORDER) - 1:
-        raise ApiError(400, "Ce skin est deja au tier maximum.")
+        raise ApiError(400, "Ce skin est déjà au tier maximum.")
     copies = conn.execute(
         """
         SELECT inventory.id
@@ -189,7 +189,7 @@ def fuse_skin(conn, user_id, slug):
         (user_id, slug),
     ).fetchall()
     if len(copies) < 5:
-        raise ApiError(400, "Il faut 5 copies du meme skin pour fusionner.")
+        raise ApiError(400, "Il faut 5 copies du même skin pour fusionner.")
     consumed_ids = [row["id"] for row in copies]
     placeholders = ",".join("?" for _ in consumed_ids)
     conn.execute(f"UPDATE inventory SET status = 'fused' WHERE id IN ({placeholders})", consumed_ids)

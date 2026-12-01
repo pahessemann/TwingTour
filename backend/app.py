@@ -81,7 +81,7 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
     def _read_json(self):
         length = int(self.headers.get("Content-Length", "0") or 0)
         if length > MAX_BODY_BYTES:
-            raise ApiError(413, "Requete trop volumineuse.")
+            raise ApiError(413, "Requête trop volumineuse.")
         if length <= 0:
             return {}
         raw = self.rfile.read(length).decode("utf-8")
@@ -96,7 +96,7 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         try:
             if parsed.path in AUTH_PATHS and not AUTH_RATE_LIMIT.allow((self.client_address[0], parsed.path)):
-                raise ApiError(429, "Trop de tentatives. Reessayez dans une minute.")
+                raise ApiError(429, "Trop de tentatives. Réessayez dans une minute.")
             with self.db.session() as conn:
                 request = RequestContext(
                     conn=conn,
@@ -136,15 +136,29 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
         try:
             resolved = path.resolve()
             if FRONTEND_ROOT.resolve() not in resolved.parents and resolved != FRONTEND_ROOT.resolve():
-                raise ApiError(403, "Acces refuse.")
+                raise ApiError(403, "Accès refusé.")
             if not resolved.exists() or not resolved.is_file():
                 self.send_error(404, "File not found")
+                return
+            stat = resolved.stat()
+            etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+            # Code (HTML/JS/CSS) toujours revalidé pour qu'une mise à jour soit vue tout de suite ;
+            # images et polices gardées un jour en cache.
+            is_code = resolved.suffix in (".html", ".js", ".mjs", ".css", ".json")
+            cache_control = "no-cache" if is_code else "public, max-age=86400"
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", cache_control)
+                self.end_headers()
                 return
             content = resolved.read_bytes()
             content_type = mimetypes.guess_type(str(resolved))[0] or "application/octet-stream"
             self.send_response(200)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(content)))
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_control)
             self.end_headers()
             self.wfile.write(content)
         except ApiError as exc:
@@ -155,13 +169,13 @@ def run(host=None, port=None):
     host = host or os.environ.get("EUROTWINGO_HOST", "127.0.0.1")
     port = port or int(os.environ.get("PORT", "8010"))
     if not os.environ.get("EUROTWINGO_SECRET"):
-        print("[EuroTwingo] EUROTWINGO_SECRET absent : secret temporaire, les connexions sont perdues au redemarrage.")
+        print("[EuroTwingo] EUROTWINGO_SECRET absent : secret temporaire, les connexions sont perdues au redémarrage.")
     EuroTwingoHandler.db.init()
     server = ThreadingHTTPServer((host, port), EuroTwingoHandler)
     print(f"EuroTwingo roule sur http://{host}:{port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("Arret EuroTwingo.")
+        print("Arrêt EuroTwingo.")
     finally:
         server.server_close()

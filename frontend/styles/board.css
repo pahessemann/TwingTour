@@ -1,0 +1,258 @@
+/* Illustrated board: sea, land, decor, road tiles, city pins, player tokens. */
+
+.europe-map.board-map {
+  background: #3aaecb;
+}
+
+.board-map .sea {
+  fill: url(#sea-gradient);
+}
+
+.board-map .shore-water {
+  fill: #7fdcdf;
+  stroke: #7fdcdf;
+  stroke-width: 11;
+  stroke-linejoin: round;
+  opacity: .75;
+}
+
+.board-map .shore-sand {
+  fill: #f1dc9c;
+  stroke: #f1dc9c;
+  stroke-width: 4.2;
+  stroke-linejoin: round;
+}
+
+.board-map .country-land {
+  stroke: rgba(255, 255, 255, .55);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  stroke-linejoin: round;
+}
+
+.board-map .country-land.biome-west { fill: #9dd06a; }
+.board-map .country-land.biome-south { fill: #c3d474; }
+.board-map .country-land.biome-north { fill: #8cc781; }
+.board-map .country-land.biome-forest { fill: #8bc565; }
+.board-map .country-land.biome-steppe { fill: #cfd683; }
+.board-map .country-land.biome-mountain { fill: #a9d27d; }
+
+.board-map .country-name {
+  fill: rgba(39, 72, 35, .32);
+  font: 800 15px/1 "Trebuchet MS", "Segoe UI", sans-serif;
+  letter-spacing: .32em;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.board-map .country-name-large {
+  font-size: 22px;
+}
+
+.board-map.zoom-close .country-name {
+  display: none;
+}
+
+.board-decor {
+  pointer-events: none;
+}
+
+/* Road tiles */
+
+.tile-lip {
+  opacity: .95;
+}
+
+.tile-top {
+  stroke: rgba(40, 30, 20, .35);
+  stroke-width: 1;
+}
+
+.trip-edge,
+.trip-band {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.trip-edge {
+  stroke: #e89b00;
+  stroke-width: 34;
+  stroke-opacity: .9;
+}
+
+.trip-band {
+  stroke: #fff0a8;
+  stroke-width: 27;
+  stroke-opacity: .95;
+}
+
+.tile-marker {
+  stroke: #fffaf0;
+  stroke-width: 1.6;
+}
+
+.tile-marker.marker-bonus { fill: #f6b72b; }
+.tile-marker.marker-malus { fill: #7a2433; }
+.tile-marker.marker-event { fill: #8a5cf6; }
+.tile-marker.marker-bifurcation { fill: #2b3a4a; }
+
+.tile.is-current-route .tile-top {
+  stroke: #fff6c8;
+  stroke-width: 2;
+}
+
+.tile.is-reach {
+  cursor: pointer;
+}
+
+.tile.is-reach .tile-top {
+  stroke: #fffdf2;
+  stroke-width: 3;
+  filter: url(#reach-glow);
+}
+
+.tile.is-reach:hover .tile-top {
+  stroke: #ffe066;
+}
+
+.tile-step {
+  fill: #fffdf5;
+  stroke: rgba(30, 30, 30, .55);
+  stroke-width: 2.4;
+  paint-order: stroke;
+  font: 900 14px/1 "Trebuchet MS", "Segoe UI", sans-serif;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+/* City pins */
+
+.pin {
+  cursor: pointer;
+}
+
+.pin-dot,
+.pin-town {
+  fill: #fff6df;
+  stroke: #6b5a3f;
+  stroke-width: 2.4;
+}
+
+.pin-town {
+  stroke: #8d6d45;
+}
+
+.pin-icon {
+  fill: #7a5a33;
+}
+
+.pin-ring {
+  fill: #fff6df;
+  stroke: #c9543f;
+  stroke-width: 4;
+}
+
+.pin-label rect {
+  fill: #fff7e4;
+  stroke: rgba(107, 90, 63, .55);
+  stroke-width: 1.2;
+}
+
+.pin-label text {
+  fill: #3a2f22;
+  font: 800 13px/1 "Trebuchet MS", "Segoe UI", sans-serif;
+  text-anchor: middle;
+}
+
+.pin.hide-label .pin-label {
+  display: none;
+}
+
+.pin.is-visited .pin-town,
+.pin.is-visited .pin-dot {
+  fill: #ffe9a6;
+}
+
+.pin.is-current .pin-ring,
+.pin.is-current .pin-town,
+.pin.is-current .pin-dot {
+  stroke: #f3a712;
+  stroke-width: 5;
+}
+
+.pin.is-reachable .pin-ring,
+.pin.is-reachable .pin-town {
+  stroke: #ffd23f;
+  stroke-width: 5;
+  animation: pin-pulse 1.4s ease-in-out infinite;
+}
+
+.pin-step circle {
+  fill: #ffd23f;
+  stroke: #6b4b12;
+  stroke-width: 2;
+}
+
+.pin-step text {
+  fill: #3a2a08;
+  font: 900 12px/1 "Trebuchet MS", "Segoe UI", sans-serif;
+  text-anchor: middle;
+}
+
+.pin:focus {
+  outline: none;
+}
+
+.pin:focus .pin-label rect,
+.pin:hover .pin-label rect {
+  fill: #ffe9a6;
+}
+
+@keyframes pin-pulse {
+  50% { stroke-opacity: .45; }
+}
+
+/* Player tokens */
+
+.token {
+  pointer-events: none;
+}
+
+.token-shadow {
+  fill: rgba(25, 30, 20, .3);
+}
+
+.token-ring {
+  fill: none;
+  stroke: #ffd23f;
+  stroke-width: 3;
+}
+
+.token.is-turn .token-car {
+  animation: token-bounce 1.1s ease-in-out infinite;
+}
+
+@keyframes token-bounce {
+  50% { transform: translateY(-5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .token.is-turn .token-car,
+  .pin.is-reachable .pin-ring,
+  .pin.is-reachable .pin-town {
+    animation: none;
+  }
+}
+
+.europe-map.board-map {
+  overflow: hidden;
+}
+
+.pin-stem {
+  fill: none;
+  stroke: #6b5a3f;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 1 5;
+}

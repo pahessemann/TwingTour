@@ -2,7 +2,7 @@ import json
 
 
 FUEL_CAPACITY_LITERS = 35
-DEFAULT_SKIN_SLUG = "twingo-bleu-mediterranee"
+DEFAULT_SKIN_SLUG = "twingo-jaune-indien"
 LEVEL_DISTANCE_CAPS = (1000, 2500, 5000)
 
 

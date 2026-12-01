@@ -68,6 +68,20 @@ Le serveur est prevu pour tourner derriere un reverse proxy qui gere le HTTPS. U
 
 Production : le jeu tourne sur Fly.io (https://twingtour.fly.dev), configure par fly.toml. Une seule machine a Paris, base sur le volume eurotwingo_data, secret EUROTWINGO_SECRET stocke dans les secrets Fly. Pour redeployer : fly deploy --ha=false.
 
+## Direction artistique
+
+Le jeu utilise un style de plateau illustre : mer turquoise, cotes sablees, forets et montagnes dessinees, routes en tuiles colorees (une tuile = une case), capitales en medaillons avec leur monument et Twingo en jetons. Les maquettes de reference sont dans docs/design/.
+
+- frontend/components/BoardArt.js : rendu du plateau (decor genere sur les terres, tuiles, medaillons, jetons, trajet actif en bande doree).
+- frontend/styles/theme.css et frontend/styles/board.css : theme creme et jaune, police Fredoka (licence OFL, frontend/assets/fonts).
+- frontend/assets/cars : les modeles de base (Twingo 1, 2, 3, 3 phase 2, 4). frontend/assets/skins : une image par skin, generee depuis la palette.
+- frontend/assets/landmarks : un monument par capitale. frontend/assets/art : illustrations des fenetres, badges de succes, accueil et garage.
+
+Outils de developpement, optionnels pour faire tourner le jeu :
+
+- make board : regenere les contours lisses de l'Europe (tools/generate_europe_board_map.js).
+- make skins : regenere les images de skins apres un changement de palette dans seed_service.py (tools/build_skin_assets.py, necessite Pillow et numpy).
+
 ## Commandes utiles
 
 Le `Makefile` regroupe les taches principales.
@@ -78,6 +92,7 @@ make test      # lancer les tests backend
 make check-js  # verifier la syntaxe JS
 make check     # verifier JS + tests
 make map       # regenerer la couche Europe pixelisee
+make balance   # simuler des parties entre IA et ecrire docs/balance-report.md
 make logs      # afficher les logs serveur
 make clean     # nettoyer caches Python et logs locaux
 ```
@@ -106,7 +121,10 @@ python3 -m unittest discover -s tests
 - L'hote lance la partie quand il le souhaite.
 - Chaque joueur commence une partie avec 0 point et son propre argent de session.
 - Les sessions sans joueur sont supprimees.
-- Le leaderboard souligne le joueur dont c'est le tour.
+- Le leaderboard souligne le joueur dont c'est le tour et affiche la progression vers l'objectif.
+- Mode classique : le premier joueur a 50 PV declenche la derniere manche ; le score final ajoute 4 points par trajet et retire les malus.
+- Mode Tour d'Europe : la derniere manche demarre quand un joueur a visite 12 pays.
+- Bouton "Salon" dans le tiroir Partie : voir le garage et les succes sans quitter la partie ("Reprendre" dans la liste des parties).
 
 ### Deplacement
 
@@ -126,7 +144,8 @@ python3 -m unittest discover -s tests
 - Pieces : propres a chaque partie, jamais globales au compte.
 - Durabilite : baisse selon la route et peut creer des penalites si elle devient trop faible.
 - Reparation possible dans les garages.
-- Plein d'essence toujours choisi par le joueur, jamais automatique.
+- Plein d'essence toujours choisi par le joueur, jamais automatique, facture au litre manquant (prix affiche par la station = reservoir vide, minimum 6 pieces).
+- Chaque trajet boucle rapporte 1 PV par 120 km (5 a 30 PV) et 10 pieces par PV.
 - En panne d'essence, la depanneuse amene vers la station la plus proche contre le prix de deux pleins.
 
 ### Routes
@@ -166,8 +185,26 @@ python3 -m unittest discover -s tests
 - Covoitureurs dynamiques a chaque partie.
 - Rencontre possible uniquement a leur ville de depart.
 - Un seul covoitureur peut etre transporte a la fois.
-- Destination dans un autre pays et recompense variable.
+- Destination dans un autre pays et recompense variable (9 a 19 PV, plus des pieces).
 - Depot reussi : gros bonus de score et ressources.
+
+## Pilotes IA
+
+- A la creation d'une partie, choisir "Contre 1/2/3 IA" et le niveau (Facile, Normal, Expert).
+- Dans le salon, l'hote peut ajouter ou retirer des pilotes IA avant le lancement.
+- Les IA jouent avec exactement les memes regles que les humains (`backend/services/bot_service.py`).
+- Elles jouent un tour a chaque rafraichissement des joueurs humains (environ toutes les 2,4 s).
+- Facile : choix approximatifs, pas de missions ni de covoiturage. Normal : plus court chemin et gestion des pieces. Expert : choisit ses trajets selon le cout reel, chasse les covoitureurs proches et entretient au plus juste.
+
+## Equilibrage
+
+`tools/simulate_balance.py` fait jouer des parties completes entre IA et compare plusieurs reglages (`VARIANTS`).
+Synthese et recommandations : [docs/equilibrage.md](docs/equilibrage.md).
+
+```powershell
+python tools/simulate_balance.py --games 35 --seed 7
+python tools/simulate_balance.py --mode tour_europe --variants actuel,economie --out docs/balance-report-tour-europe.md
+```
 
 ## Progression et skins
 

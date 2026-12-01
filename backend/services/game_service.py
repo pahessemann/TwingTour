@@ -29,20 +29,20 @@ def _apply_node_resource(progress, node):
 
     if node["node_type"] == "station":
         fuel = max(fuel, int(resource.get("fuel", FUEL_CAPACITY_LITERS)))
-        messages.append("Plein effectue a la station-service.")
+        messages.append("Plein effectué à la station-service.")
     elif node["node_type"] == "garage":
         repair_cost = abs(int(resource.get("repair", -25)))
         if repairs_needed:
             repairs_needed = 0
-            messages.append("Garage visite: la Twingo est reparee.")
+            messages.append("Garage visité: la Twingo est réparée.")
         else:
             fuel = min(FUEL_CAPACITY_LITERS, fuel + 8)
-            messages.append("Garage visite: petit check-up offert.")
+            messages.append("Garage visité: petit check-up offert.")
     else:
         coin_delta = int(resource.get("coins", 0))
         fuel_delta = int(resource.get("fuel", 0))
         if coin_delta:
-            messages.append("Ressource de partie ignoree hors session.")
+            messages.append("Ressource de partie ignorée hors session.")
         if fuel_delta:
             fuel = min(FUEL_CAPACITY_LITERS, fuel + fuel_delta)
             messages.append(f"Ressource: {fuel_delta:+d} carburant.")
@@ -63,7 +63,7 @@ def move(conn, user_id, to_node_id):
         raise ApiError(404, "Case introuvable.")
     road = get_road_between(conn, current_node_id, to_node_id)
     if not road:
-        raise ApiError(400, "Cette case n'est pas reliee a votre position actuelle.")
+        raise ApiError(400, "Cette case n'est pas reliée à votre position actuelle.")
     if progress["repairs_needed"] and target["node_type"] != "garage":
         raise ApiError(400, "Panne active: rejoignez un garage avant de continuer.")
 

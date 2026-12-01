@@ -332,6 +332,8 @@ def apply_migrations(conn):
             "mission_locked_turns": "INTEGER NOT NULL DEFAULT 0",
             "trajet_draws_long": "INTEGER NOT NULL DEFAULT 0",
             "trajet_draws_short": "INTEGER NOT NULL DEFAULT 0",
+            "bot_level": "TEXT",
+            "last_interaction_turn": "INTEGER NOT NULL DEFAULT 0",
         },
     )
     ensure_columns(

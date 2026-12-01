@@ -12,7 +12,7 @@ from backend.services.progression_service import serialize_progression, sync_unl
 
 TOKEN_SECRET = os.environ.get("EUROTWINGO_SECRET") or secrets.token_urlsafe(48)
 TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
-DEFAULT_SKIN_SLUG = "twingo-bleu-mediterranee"
+DEFAULT_SKIN_SLUG = "twingo-jaune-indien"
 
 
 def _b64url(data):
@@ -70,7 +70,7 @@ def decode_token(token):
         raise ApiError(401, "Signature invalide.")
     payload = json.loads(_b64decode(payload_b64))
     if payload.get("exp", 0) < int(time.time()):
-        raise ApiError(401, "Session expiree.")
+        raise ApiError(401, "Session expirée.")
     return payload
 
 
@@ -84,9 +84,9 @@ def register(conn, email, password, display_name=None):
     if "@" not in email or "." not in email:
         raise ApiError(400, "Email invalide.")
     if len(password or "") < 6:
-        raise ApiError(400, "Le mot de passe doit contenir au moins 6 caracteres.")
+        raise ApiError(400, "Le mot de passe doit contenir au moins 6 caractères.")
     if conn.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
-        raise ApiError(409, "Un compte existe deja avec cet email.")
+        raise ApiError(409, "Un compte existe déjà avec cet email.")
 
     cursor = conn.execute(
         "INSERT INTO users (email, password_hash, display_name) VALUES (?, ?, ?)",

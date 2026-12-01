@@ -114,6 +114,12 @@ export const api = {
   selectSpawn(sessionCode, nodeId) {
     return request("/api/sessions/select-spawn", { method: "POST", body: JSON.stringify({ session_code: sessionCode, node_id: nodeId }) });
   },
+  addBot(sessionCode, level) {
+    return request("/api/sessions/add-bot", { method: "POST", body: JSON.stringify({ session_code: sessionCode, level }) });
+  },
+  removeBot(sessionCode, botUserId) {
+    return request("/api/sessions/remove-bot", { method: "POST", body: JSON.stringify({ session_code: sessionCode, bot_user_id: botUserId }) });
+  },
   startSession(sessionCode) {
     return request("/api/sessions/start", { method: "POST", body: JSON.stringify({ session_code: sessionCode }) });
   },

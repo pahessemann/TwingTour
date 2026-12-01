@@ -1,4 +1,5 @@
 import json
+import random
 import unittest
 import uuid
 from pathlib import Path
@@ -6,6 +7,10 @@ from pathlib import Path
 from backend.database.db import Database
 from backend.models.errors import ApiError
 from backend.services.auth_service import decode_token, login, register
+from backend.services.bot_service import add_bot, advance_bots_for_user, play_bot_turn, remove_bot
+from backend.services.card_service import get_starting_trajet_choices
+from backend.services.map_service import get_board_routes
+from backend.services.session_service import complete_session_trajet, fuel_reserve, fuel_station_map, get_session_or_error, refuel_price, serialize_session
 from backend.services.card_service import draw_cards, draw_special_cards, get_catalog, get_user_inventory
 from backend.services.game_service import move
 from backend.services.map_service import get_map
@@ -99,9 +104,11 @@ class BackendServiceTests(unittest.TestCase):
         self.assertNotIn("bouchon", special_slugs)
         self.assertGreaterEqual(len(catalog["skins"]), 35)
         skin_names = {skin["name"] for skin in catalog["skins"]}
-        self.assertIn("Twingo Bleu Mediterranee", skin_names)
+        self.assertIn("Twingo Bleu Méditerranée", skin_names)
         self.assertIn("Twingo Dragon", skin_names)
-        self.assertTrue(all(skin["asset"].startswith("data:image/svg+xml") for skin in catalog["skins"]))
+        frontend = Path(__file__).resolve().parents[1] / "frontend"
+        self.assertTrue(all((frontend / skin["asset"].lstrip("/")).is_file() for skin in catalog["skins"]))
+        self.assertGreaterEqual(len(catalog["achievements"]), 7)
         self.assertGreater(road_profiles["autoroute"]["max_cost"], 0)
         self.assertEqual(road_profiles["nationale"]["max_cost"], 0)
         self.assertEqual(road_profiles["departementale"]["max_cost"], 0)
@@ -119,7 +126,7 @@ class BackendServiceTests(unittest.TestCase):
         self.assertEqual(logged["progression"]["current_node_id"], "PAR")
         self.assertEqual(logged["progression"]["fuel"], 35)
         self.assertEqual(logged["progression"]["coins"], 0)
-        self.assertIn("twingo-bleu-mediterranee", logged["progression"]["unlocked_skins"])
+        self.assertIn("twingo-jaune-indien", logged["progression"]["unlocked_skins"])
 
     def test_move_updates_progression(self):
         with self.db.session() as conn:
@@ -176,14 +183,14 @@ class BackendServiceTests(unittest.TestCase):
         with self.db.session() as conn:
             result = register(conn, "fuse@example.com", "secret123", "Fuse")
             user_id = result["user"]["id"]
-            skin = conn.execute("SELECT id FROM skins WHERE slug = 'twingo-jaune-indien'").fetchone()
+            skin = conn.execute("SELECT id FROM skins WHERE slug = 'twingo-rouge-vif'").fetchone()
             for _ in range(5):
                 conn.execute(
                     "INSERT INTO inventory (user_id, item_type, item_id, status) VALUES (?, 'skin', ?, 'unlocked')",
                     (user_id, skin["id"]),
                 )
-            fused = fuse_skin(conn, user_id, "twingo-jaune-indien")
-            source = next(skin for skin in fused["skins"] if skin["slug"] == "twingo-jaune-indien")
+            fused = fuse_skin(conn, user_id, "twingo-rouge-vif")
+            source = next(skin for skin in fused["skins"] if skin["slug"] == "twingo-rouge-vif")
 
         self.assertEqual(fused["skin"]["rarity"], "Peu commun")
         self.assertEqual(source["owned_count"], 0)
@@ -592,6 +599,210 @@ class BackendServiceTests(unittest.TestCase):
 
             with self.assertRaises(ApiError):
                 join_session(conn, result["user"]["id"], "DEBUG")
+
+
+class BotAndBalanceTests(unittest.TestCase):
+    def setUp(self):
+        tmp_root = Path(__file__).resolve().parent / ".tmp"
+        tmp_root.mkdir(exist_ok=True)
+        self.db_path = tmp_root / f"test-{uuid.uuid4().hex}.sqlite"
+        self.db = Database(self.db_path)
+        self.db.init()
+        random.seed(4)
+
+    def tearDown(self):
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            path = Path(f"{self.db_path}{suffix}")
+            if path.exists():
+                path.unlink()
+
+    def lobby_with_bots(self, conn, levels):
+        host = register(conn, f"host-{uuid.uuid4().hex[:6]}@example.com", "password123", "Hôte")["user"]
+        created = create_session(conn, host["id"], "Contre l'IA")
+        for level in levels:
+            add_bot(conn, host["id"], created["code"], level, random.Random(len(level)))
+        return host, created["code"]
+
+    def test_host_adds_and_removes_bots_in_lobby(self):
+        with self.db.session() as conn:
+            host, code = self.lobby_with_bots(conn, ["expert"])
+            session = get_session_or_error(conn, host["id"], code)
+            payload = serialize_session(conn, session, host["id"])
+            bots = [player for player in payload["players"] if player["is_bot"]]
+            self.assertEqual(len(bots), 1)
+            self.assertEqual(bots[0]["bot_level"], "expert")
+            self.assertNotIn("email", bots[0])
+            self.assertTrue(any(row["is_bot"] for row in payload["leaderboard"]))
+            payload = remove_bot(conn, host["id"], code, bots[0]["user_id"])
+            self.assertEqual([player["user_id"] for player in payload["players"]], [host["id"]])
+
+    def test_only_host_can_add_bots(self):
+        with self.db.session() as conn:
+            host, code = self.lobby_with_bots(conn, [])
+            guest = register(conn, "guest-bot@example.com", "password123", "Invité")["user"]
+            join_session(conn, guest["id"], code)
+            with self.assertRaises(ApiError):
+                add_bot(conn, guest["id"], code, "normal")
+
+    def test_bots_play_their_turns_against_a_human(self):
+        with self.db.session() as conn:
+            host, code = self.lobby_with_bots(conn, ["facile", "expert"])
+            started = start_session(conn, host["id"], code)
+            for player in started["players"]:
+                if player["is_bot"]:
+                    self.assertFalse(get_starting_trajet_choices(conn, player["user_id"], started["id"]))
+            choose_starting_trajets(conn, host["id"], code, [card["inventory_id"] for card in started["starting_trajet_choices"][:3]])
+            finish_turn(conn, host["id"], code)
+            stats = {}
+            rng = random.Random(9)
+            for _ in range(45):
+                session = get_session_or_error(conn, host["id"], code)
+                if session["current_turn_user_id"] == host["id"]:
+                    finish_turn(conn, host["id"], code)
+                else:
+                    self.assertTrue(play_bot_turn(conn, code, rng, stats))
+            self.assertEqual(stats.get("errors", 0), 0, stats.get("error_messages"))
+            self.assertGreater(stats.get("moves", 0), 15)
+            self.assertGreater(stats.get("trajets_court", 0) + stats.get("trajets_long", 0), 0)
+
+    def test_polling_lets_the_next_bot_play(self):
+        with self.db.session() as conn:
+            host, code = self.lobby_with_bots(conn, ["normal"])
+            started = start_session(conn, host["id"], code)
+            choose_starting_trajets(conn, host["id"], code, [card["inventory_id"] for card in started["starting_trajet_choices"][:3]])
+            finish_turn(conn, host["id"], code)
+            self.assertEqual(advance_bots_for_user(conn, host["id"], 1), 1)
+            self.assertEqual(get_session_or_error(conn, host["id"], code)["current_turn_user_id"], host["id"])
+            self.assertEqual(advance_bots_for_user(conn, host["id"], 1), 0)
+
+    def test_session_closes_when_only_bots_remain(self):
+        with self.db.session() as conn:
+            host, code = self.lobby_with_bots(conn, ["normal", "expert"])
+            start_session(conn, host["id"], code)
+            leave_session(conn, host["id"], code)
+            self.assertIsNone(conn.execute("SELECT id FROM game_sessions WHERE code = ?", (code,)).fetchone())
+
+    def test_broke_driver_can_leave_a_motorway(self):
+        with self.db.session() as conn:
+            host, code = self.lobby_with_bots(conn, ["normal"])
+            started = start_session(conn, host["id"], code)
+            choose_starting_trajets(conn, host["id"], code, [card["inventory_id"] for card in started["starting_trajet_choices"][:3]])
+            route = next(item for item in get_board_routes(conn) if item["road_type"] == "autoroute" and item["case_count"] >= 3)
+            conn.execute(
+                "UPDATE session_players SET coins = 0, fuel = 35, dice_remaining = 6, turn_roll = 6, board_position_json = ? WHERE session_id = ? AND user_id = ?",
+                (json.dumps({"kind": "route", "route_id": route["id"], "index": 1, "target_node_id": route["to_node_id"]}), started["id"], host["id"]),
+            )
+            result = move_in_session(conn, host["id"], code, route["to_node_id"], route["id"])
+            self.assertFalse(result.get("tow"))
+            self.assertEqual(result["session"]["me"]["current_node_id"], route["to_node_id"])
+
+    def test_every_trajet_is_reachable_on_the_board(self):
+        with self.db.session() as conn:
+            adjacency = {}
+            for route in get_board_routes(conn):
+                adjacency.setdefault(route["from_node_id"], set()).add(route["to_node_id"])
+                adjacency.setdefault(route["to_node_id"], set()).add(route["from_node_id"])
+            reachable, stack = set(), ["PAR"]
+            while stack:
+                node = stack.pop()
+                if node not in reachable:
+                    reachable.add(node)
+                    stack.extend(adjacency.get(node, ()))
+            for row in conn.execute("SELECT title, city_ids_json FROM trajets").fetchall():
+                missing = set(json.loads(row["city_ids_json"])) - reachable
+                self.assertFalse(missing, f"{row['title']} vise des villes absentes du plateau : {missing}")
+
+    def test_refuel_is_charged_per_missing_litre(self):
+        self.assertEqual(refuel_price({"fuel_price": 35}, 25), 10)
+        self.assertEqual(refuel_price({"fuel_price": 35}, 0), 35)
+        self.assertEqual(refuel_price({"fuel_price": 35}, 34), 6)
+
+    def test_completed_trajet_pays_ten_coins_per_point(self):
+        with self.db.session() as conn:
+            host, code = self.lobby_with_bots(conn, [])
+            started = start_session(conn, host["id"], code)
+            choose_starting_trajets(conn, host["id"], code, [card["inventory_id"] for card in started["starting_trajet_choices"][:3]])
+            row = conn.execute(
+                """
+                SELECT inventory.id, trajets.city_ids_json, trajets.distance_hint FROM inventory
+                JOIN cards ON cards.id = inventory.item_id JOIN trajets ON trajets.id = cards.trajet_id
+                WHERE inventory.user_id = ? AND inventory.session_id = ? AND inventory.status = 'active' AND cards.type = 'trajet'
+                LIMIT 1
+                """,
+                (host["id"], started["id"]),
+            ).fetchone()
+            conn.execute(
+                "UPDATE session_players SET visited_nodes_json = ?, coins = 100 WHERE session_id = ? AND user_id = ?",
+                (row["city_ids_json"], started["id"], host["id"]),
+            )
+            result = complete_session_trajet(conn, host["id"], code, row["id"])
+            points = max(5, min(30, round(row["distance_hint"] / 120)))
+            self.assertEqual(result["victory_points"], points)
+            self.assertEqual(result["session"]["me"]["coins"], 100 + points * 10)
+
+    def test_fuel_reserve_alert_matches_distance_to_station(self):
+        with self.db.session() as conn:
+            host, code = self.lobby_with_bots(conn, ["normal"])
+            started = start_session(conn, host["id"], code)
+            station_map = fuel_station_map(conn, started["id"])
+            self.assertEqual(station_map["PAR"][0], 0)
+            node, (needed, station) = max(station_map.items(), key=lambda item: item[1][0])
+            self.assertGreater(needed, 0)
+            player = {"current_node_id": node, "board_position": {"kind": "city", "node_id": node}, "durability": 100}
+            self.assertTrue(fuel_reserve(conn, started["id"], {**player, "fuel": needed - 1}, station_map)["critical"])
+            self.assertTrue(fuel_reserve(conn, started["id"], {**player, "fuel": needed + 1}, station_map)["alert"])
+            calm = fuel_reserve(conn, started["id"], {**player, "fuel": needed + 10}, station_map)
+            self.assertFalse(calm["alert"])
+            self.assertEqual(calm["station_id"], station)
+
+    def test_broke_driver_gets_twelve_litres_and_loses_two_points_on_tow(self):
+        with self.db.session() as conn:
+            host, code = self.lobby_with_bots(conn, ["normal"])
+            started = start_session(conn, host["id"], code)
+            choose_starting_trajets(conn, host["id"], code, [card["inventory_id"] for card in started["starting_trajet_choices"][:3]])
+            route = next(item for item in get_board_routes(conn) if item["road_type"] == "departementale" and item["case_count"] >= 3)
+            conn.execute(
+                "UPDATE session_players SET coins = 5, fuel = 0, victory_points = 10, dice_remaining = 3, turn_roll = 3, board_position_json = ? WHERE session_id = ? AND user_id = ?",
+                (json.dumps({"kind": "route", "route_id": route["id"], "index": 1, "target_node_id": route["to_node_id"]}), started["id"], host["id"]),
+            )
+            result = move_in_session(conn, host["id"], code, route["to_node_id"], route["id"])
+            self.assertTrue(result["tow"]["broke"])
+            me = conn.execute("SELECT fuel, coins, victory_points FROM session_players WHERE session_id = ? AND user_id = ?", (started["id"], host["id"])).fetchone()
+            self.assertEqual((me["fuel"], me["coins"], me["victory_points"]), (12, 0, 8))
+
+    def test_interactions_need_a_meeting_and_happen_once_per_turn(self):
+        with self.db.session() as conn:
+            host, code = self.lobby_with_bots(conn, ["normal"])
+            started = start_session(conn, host["id"], code)
+            choose_starting_trajets(conn, host["id"], code, [card["inventory_id"] for card in started["starting_trajet_choices"][:3]])
+            bot = next(player for player in started["players"] if player["is_bot"])
+            conn.execute(
+                "UPDATE session_players SET position_node_id = 'BER', board_position_json = ? WHERE session_id = ? AND user_id = ?",
+                (json.dumps({"kind": "city", "node_id": "BER"}), started["id"], bot["user_id"]),
+            )
+            conn.execute(
+                "UPDATE session_players SET position_node_id = 'PAR', board_position_json = ? WHERE session_id = ? AND user_id = ?",
+                (json.dumps({"kind": "city", "node_id": "PAR"}), started["id"], host["id"]),
+            )
+            with self.assertRaises(ApiError):
+                player_interaction(conn, host["id"], code, bot["user_id"], "gift_coins")
+            conn.execute(
+                "UPDATE session_players SET position_node_id = 'PAR', board_position_json = ? WHERE session_id = ? AND user_id = ?",
+                (json.dumps({"kind": "city", "node_id": "PAR"}), started["id"], bot["user_id"]),
+            )
+            player_interaction(conn, host["id"], code, bot["user_id"], "gift_coins")
+            with self.assertRaises(ApiError):
+                player_interaction(conn, host["id"], code, bot["user_id"], "twingo_challenge")
+
+    def test_simulator_runs_a_short_bot_game(self):
+        import tools.simulate_balance as simulator
+
+        with self.db.session() as conn:
+            host = register(conn, "simulateur-test@bots.eurotwingo.local", "password123", "Simulateur")["user"]
+            game = simulator.simulate_game(conn, host["id"], ["normal", "expert"], "classic", random.Random(2), 12)
+        self.assertEqual(len(game["players"]), 2)
+        self.assertGreaterEqual(game["rounds"], 12)
+        self.assertTrue(all(player["stats"].get("turns", 0) > 0 for player in game["players"]))
 
 
 if __name__ == "__main__":

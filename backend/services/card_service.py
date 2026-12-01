@@ -33,7 +33,11 @@ def get_catalog(conn):
         data = dict(skin)
         data["palette"] = json.loads(data.pop("palette_json") or "[]")
         skins.append(data)
-    return {"cards": cards, "skins": skins}
+    achievements = [
+        dict(row)
+        for row in conn.execute("SELECT slug, name, description, condition_key, threshold, reward_xp FROM achievements ORDER BY threshold, id").fetchall()
+    ]
+    return {"cards": cards, "skins": skins, "achievements": achievements}
 
 
 def get_user_inventory(conn, user_id):
@@ -94,7 +98,7 @@ def draw_cards(conn, user_id, count=3):
         weight = 3 if card["type"] == "trajet" else 2
         weighted.extend([card] * weight)
     if not weighted:
-        raise ApiError(400, "Aucune carte disponible a tirer.")
+        raise ApiError(400, "Aucune carte disponible à tirer.")
 
     drawn = []
     picked_ids = set()
@@ -238,7 +242,7 @@ def _create_spawn_starter_card(conn, spawn_node_id):
         slug = f"trajet-starter-{spawn_node_id.lower()}-{destination['id'].lower()}"
         while conn.execute("SELECT 1 FROM trajets WHERE title = ?", (title,)).fetchone() or conn.execute("SELECT 1 FROM cards WHERE slug = ?", (slug,)).fetchone():
             suffix += 1
-            title = f"{base_title} depart {suffix}"
+            title = f"{base_title} départ {suffix}"
             slug = f"trajet-starter-{spawn_node_id.lower()}-{destination['id'].lower()}-{suffix}"
         distance_hint = max(120, min(760, round((float(destination["distance_score"]) ** 0.5) * 3)))
         trajet_cursor = conn.execute(
@@ -252,7 +256,7 @@ def _create_spawn_starter_card(conn, spawn_node_id):
                 distance_hint,
                 max(45, min(120, round(distance_hint / 5))),
                 max(22, min(58, round(distance_hint / 12))),
-                "Trajet facile de depart genere pour cette partie.",
+                "Trajet facile de départ généré pour cette partie.",
             ),
         )
         card_cursor = conn.execute(
@@ -263,7 +267,7 @@ def _create_spawn_starter_card(conn, spawn_node_id):
             (
                 slug,
                 title,
-                "Trajet facile de depart depuis votre capitale.",
+                "Trajet facile de départ depuis votre capitale.",
                 json.dumps({"required_cities": [spawn_node_id, destination["id"]]}),
                 trajet_cursor.lastrowid,
             ),
@@ -326,7 +330,7 @@ def setup_initial_trajet_choices(conn, user_id, session_id, spawn_node_id):
         chosen_card_ids.append(card_id)
 
     if len(chosen_card_ids) < 5:
-        raise ApiError(400, "Pas assez de cartes Trajet disponibles pour preparer le depart.")
+        raise ApiError(400, "Pas assez de cartes Trajet disponibles pour préparer le départ.")
 
     choices = []
     for card_id in chosen_card_ids:
@@ -342,7 +346,7 @@ def setup_initial_trajet_choices(conn, user_id, session_id, spawn_node_id):
 def choose_initial_trajets(conn, user_id, session_id, inventory_ids):
     selected_ids = [int(inventory_id) for inventory_id in inventory_ids]
     if len(selected_ids) != 3 or len(set(selected_ids)) != 3:
-        raise ApiError(400, "Choisissez exactement 3 cartes Trajet de depart.")
+        raise ApiError(400, "Choisissez exactement 3 cartes Trajet de départ.")
     choices = {
         row["inventory_id"]: row
         for row in conn.execute(
@@ -360,7 +364,7 @@ def choose_initial_trajets(conn, user_id, session_id, inventory_ids):
         ).fetchall()
     }
     if len(choices) < 5:
-        raise ApiError(409, "Aucun choix de trajets de depart n'est en attente.")
+        raise ApiError(409, "Aucun choix de trajets de départ n'est en attente.")
     if any(inventory_id not in choices for inventory_id in selected_ids):
         raise ApiError(400, "Une des cartes choisies n'est pas disponible.")
 
@@ -419,7 +423,7 @@ def _draw_trajets_by_kind(conn, user_id, session_id, kind, count):
 def draw_session_trajet_cards(conn, user_id, session_id, long_count=1, short_count=2):
     active_count = active_trajet_count(conn, user_id, session_id)
     if active_count >= 3:
-        raise ApiError(400, "Vous avez deja 3 trajets actifs. Terminez-en un ou abandonnez-en un contre des pieces.")
+        raise ApiError(400, "Vous avez déjà 3 trajets actifs. Terminez-en un ou abandonnez-en un contre des pièces.")
     free_slots = 3 - active_count
     target_long = min(long_count, free_slots)
     target_short = min(short_count, free_slots - target_long)
@@ -444,7 +448,7 @@ def discard_trajet_card(conn, user_id, inventory_id):
     if not row:
         raise ApiError(404, "Carte introuvable.")
     if row["type"] != "trajet":
-        raise ApiError(400, "Seules les cartes Trajet peuvent etre abandonnees.")
+        raise ApiError(400, "Seules les cartes Trajet peuvent être abandonnées.")
     if row["status"] != "active":
         raise ApiError(400, "Cette carte Trajet n'est plus active.")
     cost = 0
@@ -469,7 +473,7 @@ def complete_trajet_card(conn, user_id, inventory_id):
     if row["type"] != "trajet":
         raise ApiError(400, "Cette carte n'est pas une carte Trajet.")
     if row["status"] == "completed":
-        raise ApiError(400, "Cette carte est deja completee.")
+        raise ApiError(400, "Cette carte est déjà complétée.")
 
     required = set(json.loads(row["city_ids_json"]))
     progress = serialize_progression(get_progression(conn, user_id))

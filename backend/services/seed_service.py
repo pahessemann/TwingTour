@@ -1,11 +1,10 @@
 import json
-from urllib.parse import quote
 
 
 FUEL_CAPACITY_LITERS = 35
 
 
-DEFAULT_SKIN_SLUG = "twingo-bleu-mediterranee"
+DEFAULT_SKIN_SLUG = "twingo-jaune-indien"
 RARITY_LEVELS = {
     "Commun": 1,
     "Peu commun": 2,
@@ -16,50 +15,7 @@ RARITY_LEVELS = {
 }
 
 
-def _twingo_face_asset(body, accent, glass, detail="#263544", pattern="plain"):
-    gradient = ""
-    body_fill = body
-    if pattern in {"sunset", "gold", "space", "ghost"}:
-        gradient = f"""
-          <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="{body}" />
-            <stop offset="1" stop-color="{accent}" />
-          </linearGradient>
-        """
-        body_fill = "url(#body)"
-    decals = {
-        "rally": '<path d="M88 28 68 140" stroke="#f7f7ff" stroke-width="10"/><path d="M113 26 93 143" stroke="#1f2937" stroke-width="6"/>',
-        "street": '<path d="M72 113 C86 101 102 123 118 108 S150 105 157 118" fill="none" stroke="#f6e05e" stroke-width="7" stroke-linecap="round"/>',
-        "pastel": '<circle cx="76" cy="111" r="11" fill="#b8f2d0"/><circle cx="144" cy="111" r="11" fill="#ffc6d9"/>',
-        "kenzo": '<path d="M78 116 C88 94 107 132 119 108 S145 98 151 122" fill="none" stroke="#f7f7ff" stroke-width="5" stroke-linecap="round"/>',
-        "art": '<circle cx="82" cy="118" r="12" fill="#ffd84d"/><path d="M116 105 146 134" stroke="#3a86ff" stroke-width="10" stroke-linecap="round"/>',
-        "neon": '<path d="M56 129 C88 151 132 151 164 129" fill="none" stroke="#53ffbd" stroke-width="8" stroke-linecap="round"/>',
-        "taxi": '<rect x="88" y="18" width="44" height="18" rx="5" fill="#ffd84d" stroke="#263544" stroke-width="4"/><path d="M92 27h36" stroke="#263544" stroke-width="3"/>',
-        "dragon": '<path d="M60 55 35 37 49 70 Z" fill="#ffcf33"/><path d="M160 55 185 37 171 70 Z" fill="#ffcf33"/><path d="M95 118 C110 96 124 96 139 118" fill="none" stroke="#ff3d3d" stroke-width="6" stroke-linecap="round"/>',
-        "pixel": '<rect x="66" y="88" width="16" height="16" fill="#111827"/><rect x="138" y="88" width="16" height="16" fill="#111827"/><rect x="98" y="122" width="24" height="8" fill="#111827"/>',
-        "noel": '<path d="M63 48 C85 13 134 13 157 48" fill="#d7263d"/><circle cx="158" cy="48" r="8" fill="#fff"/>',
-        "halloween": '<path d="M77 86 98 92 76 101 Z" fill="#fff06a"/><path d="M143 86 122 92 144 101 Z" fill="#fff06a"/>',
-    }.get(pattern, "")
-    svg = f"""
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 170" role="img" aria-label="Twingo face">
-      <defs>{gradient}</defs>
-      <path d="M55 128 C49 112 46 90 51 70 C58 41 78 25 110 25 C142 25 162 41 169 70 C174 90 171 112 165 128 L155 143 L65 143 Z" fill="{body_fill}" stroke="{detail}" stroke-width="4"/>
-      {decals}
-      <path d="M70 69 C77 47 91 37 110 37 C129 37 143 47 150 69 C135 78 85 78 70 69 Z" fill="{glass}" stroke="{detail}" stroke-width="4"/>
-      <path d="M67 88 C77 80 89 80 99 88 C93 101 74 101 67 88 Z" fill="#fff7a8" stroke="{detail}" stroke-width="3"/>
-      <path d="M153 88 C143 80 131 80 121 88 C127 101 146 101 153 88 Z" fill="#fff7a8" stroke="{detail}" stroke-width="3"/>
-      <circle cx="82" cy="91" r="4" fill="{detail}"/><circle cx="138" cy="91" r="4" fill="{detail}"/>
-      <path d="M76 113 C92 124 128 124 144 113" fill="none" stroke="{detail}" stroke-width="7" stroke-linecap="round"/>
-      <path d="M62 122 C84 135 136 135 158 122 L155 143 L65 143 Z" fill="{accent}" stroke="{detail}" stroke-width="4"/>
-      <circle cx="69" cy="143" r="18" fill="{detail}"/><circle cx="151" cy="143" r="18" fill="{detail}"/>
-      <circle cx="69" cy="143" r="8" fill="#eef6ff"/><circle cx="151" cy="143" r="8" fill="#eef6ff"/>
-      <path d="M91 34 C100 30 120 30 129 34" fill="none" stroke="#f7f7ff" stroke-width="5" stroke-linecap="round"/>
-    </svg>
-    """
-    return f"data:image/svg+xml;charset=utf-8,{quote(' '.join(svg.split()))}"
-
-
-def _skin(slug, name, rarity, inspired_by, description, palette, pattern="plain"):
+def _skin(slug, name, rarity, inspired_by, description, palette, pattern="plain", model="twingo-1"):
     return {
         "slug": slug,
         "name": name,
@@ -67,47 +23,58 @@ def _skin(slug, name, rarity, inspired_by, description, palette, pattern="plain"
         "inspired_by": inspired_by,
         "description": description,
         "palette": palette,
+        "pattern": pattern,
+        "model": model,
         "min_level": RARITY_LEVELS[rarity],
-        "asset": _twingo_face_asset(palette[0], palette[1], palette[2], palette[3] if len(palette) > 3 else "#263544", pattern),
+        "asset": f"/assets/skins/{slug}.webp",
     }
 
 
 SKINS = [
-    _skin("twingo-bleu-mediterranee", "Twingo Bleu Mediterranee", "Commun", "Palette Twingo", "Bleu vif, regard rond, base parfaite du garage.", ["#2f80ed", "#20a39e", "#9ee8f6"]),
+    _skin("twingo-bleu-mediterranee", "Twingo Bleu Méditerranée", "Commun", "Palette Twingo", "Bleu vif, regard rond, base parfaite du garage.", ["#2f80ed", "#20a39e", "#9ee8f6"]),
     _skin("twingo-jaune-indien", "Twingo Jaune Indien", "Commun", "Palette Twingo", "Jaune chaud et pare-chocs pop.", ["#ffd84d", "#ff8f3d", "#9ee8f6"]),
     _skin("twingo-rouge-vif", "Twingo Rouge Vif", "Commun", "Palette Twingo", "Rouge franc, petite grenouille nerveuse.", ["#d7263d", "#ffd84d", "#bdefff"]),
     _skin("twingo-vert-coriandre", "Twingo Vert Coriandre", "Commun", "Palette Twingo", "Vert frais, sourire de ville.", ["#38b000", "#ffd84d", "#c8f7ff"]),
     _skin("twingo-blanc-glacier", "Twingo Blanc Glacier", "Commun", "Palette Twingo", "Blanc lumineux, phares bien ronds.", ["#f7f7ff", "#9aa7b5", "#c8f7ff"]),
-    _skin("twingo-noir-nacre", "Twingo Noir Nacre", "Commun", "Palette Twingo", "Noir nacre, discret mais bien campe.", ["#23272f", "#596273", "#9ee8f6", "#111827"]),
-    _skin("twingo-rayures-rallye", "Twingo Rayures Rallye", "Peu commun", "Rallye urbain", "Deux bandes sportives sur une face de Twingo tres sure d'elle.", ["#ff4f7b", "#1f2937", "#bdefff"], "rally"),
+    _skin("twingo-noir-nacre", "Twingo Noir Nacre", "Commun", "Palette Twingo", "Noir nacre, discret mais bien campé.", ["#23272f", "#596273", "#9ee8f6", "#111827"]),
+    _skin("twingo-rayures-rallye", "Twingo Rayures Rallye", "Peu commun", "Rallye urbain", "Deux bandes sportives sur une face de Twingo très sûre d'elle.", ["#ff4f7b", "#1f2937", "#bdefff"], "rally"),
     _skin("twingo-urban-street", "Twingo Urban Street", "Peu commun", "Street art", "Marquage urbain et pare-chocs contrastes.", ["#4b5563", "#ff4f7b", "#bdefff"], "street"),
     _skin("twingo-pastel-edition", "Twingo Pastel Edition", "Peu commun", "Pastel", "Rose pastel et vert menthe pour une Twingo douce.", ["#ffc6d9", "#b8f2d0", "#e2fbff"], "pastel"),
     _skin("twingo-night-blue", "Twingo Night Blue", "Peu commun", "Nocturne", "Bleu nuit, vitres froides, grenouille de minuit.", ["#182a88", "#67e8f9", "#bdefff", "#101828"]),
-    _skin("twingo-sunset", "Twingo Sunset", "Peu commun", "Coucher de soleil", "Degrade orange rose pour rouler au soleil bas.", ["#ff8f3d", "#ff4f7b", "#ffe1cc"], "sunset"),
-    _skin("twingo-kenzo", "Twingo Kenzo", "Rare", "Twingo Kenzo", "Motifs doux et esprit serie speciale.", ["#65c7f7", "#2f80ed", "#f7f7ff"], "kenzo"),
+    _skin("twingo-sunset", "Twingo Sunset", "Peu commun", "Coucher de soleil", "Dégradé orange rose pour rouler au soleil bas.", ["#ff8f3d", "#ff4f7b", "#ffe1cc"], "sunset"),
+    _skin("twingo-kenzo", "Twingo Kenzo", "Rare", "Twingo Kenzo", "Motifs doux et esprit série spéciale.", ["#65c7f7", "#2f80ed", "#f7f7ff"], "kenzo"),
     _skin("twingo-initiale", "Twingo Initiale", "Rare", "Initiale", "Finition chic, sombre et propre.", ["#263544", "#d6b36a", "#dceeff"], "plain"),
-    _skin("twingo-pepito", "Twingo Pepito", "Rare", "Fantaisie snack", "Brun biscuit, creme et petite bouille malicieuse.", ["#7a4a28", "#f4d487", "#ffe6c7"], "pastel"),
+    _skin("twingo-pepito", "Twingo Pepito", "Rare", "Fantaisie snack", "Brun biscuit, crème et petite bouille malicieuse.", ["#7a4a28", "#f4d487", "#ffe6c7"], "pastel"),
     _skin("twingo-art-car", "Twingo Art Car", "Rare", "Art Car", "Taches, lignes et bonne humeur graphique.", ["#f7f7ff", "#ff4f7b", "#9ee8f6"], "art"),
-    _skin("twingo-iceberg", "Twingo Iceberg", "Rare", "Grand froid", "Bleu pale et reflets givres.", ["#a7f3ff", "#e0f7ff", "#f7fdff"], "plain"),
+    _skin("twingo-iceberg", "Twingo Iceberg", "Rare", "Grand froid", "Bleu pâle et reflets givrés.", ["#a7f3ff", "#e0f7ff", "#f7fdff"], "plain"),
     _skin("twingo-rs-tribute", "Twingo RS Tribute", "Epique", "Jaune Sirius", "Jaune sport, regard large, hommage RS.", ["#ffd400", "#111827", "#bdefff"], "rally"),
-    _skin("twingo-rally-monte-carlo", "Twingo Rally Monte-Carlo", "Epique", "Monte-Carlo", "Rouge, blanc, noir: speciale de montagne.", ["#f7f7ff", "#d7263d", "#bdefff"], "rally"),
-    _skin("twingo-neon-drift", "Twingo Neon Drift", "Epique", "Neon", "Contours lumineux pour deraper dans les villes.", ["#111827", "#ff4fbd", "#84ffff"], "neon"),
-    _skin("twingo-off-road", "Twingo Off-Road", "Epique", "Aventure", "Verte, robuste et prete a manger les departementales.", ["#587347", "#d6b36a", "#dff7ff"], "street"),
-    _skin("twingo-taxi-parisien", "Twingo Taxi Parisien", "Epique", "Taxi", "La Twingo taxi qui connait toutes les rocades.", ["#ffd84d", "#111827", "#dff7ff"], "taxi"),
-    _skin("twingo-renault-f1-team", "Twingo Renault F1 Team", "Legendaire", "Renault F1 Team", "Ultra rare, livree noire et jaune de paddock.", ["#111827", "#ffd400", "#bdefff"], "rally"),
+    _skin("twingo-rally-monte-carlo", "Twingo Rally Monte-Carlo", "Epique", "Monte-Carlo", "Rouge, blanc, noir: spéciale de montagne.", ["#f7f7ff", "#d7263d", "#bdefff"], "rally"),
+    _skin("twingo-neon-drift", "Twingo Neon Drift", "Epique", "Neon", "Contours lumineux pour déraper dans les villes.", ["#111827", "#ff4fbd", "#84ffff"], "neon"),
+    _skin("twingo-off-road", "Twingo Off-Road", "Epique", "Aventure", "Verte, robuste et prête à manger les départementales.", ["#587347", "#d6b36a", "#dff7ff"], "street"),
+    _skin("twingo-taxi-parisien", "Twingo Taxi Parisien", "Epique", "Taxi", "La Twingo taxi qui connaît toutes les rocades.", ["#ffd84d", "#111827", "#dff7ff"], "taxi"),
+    _skin("twingo-renault-f1-team", "Twingo Renault F1 Team", "Legendaire", "Renault F1 Team", "Ultra rare, livrée noire et jaune de paddock.", ["#111827", "#ffd400", "#bdefff"], "rally"),
     _skin("twingo-renault-sport-concept", "Twingo Renault Sport Concept", "Legendaire", "Renault Sport Concept", "Concept car compacte, sourire agressif.", ["#ff8f3d", "#111827", "#dff7ff"], "neon"),
-    _skin("twingo-v6-swap", "Twingo V6 Swap", "Legendaire", "V6 Swap", "Petite face, grosse legende mecanique.", ["#6d28d9", "#f97316", "#dff7ff"], "street"),
+    _skin("twingo-v6-swap", "Twingo V6 Swap", "Legendaire", "V6 Swap", "Petite face, grosse légende mécanique.", ["#6d28d9", "#f97316", "#dff7ff"], "street"),
     _skin("twingo-gordini", "Twingo Gordini", "Legendaire", "Gordini", "Bleu profond et double bande blanche.", ["#1d4ed8", "#f7f7ff", "#bdefff"], "rally"),
     _skin("twingo-dragon", "Twingo Dragon", "Legendaire", "Fantaisie", "Cornes et regard de feu, toujours Twingo.", ["#147a3d", "#ff3d3d", "#ffd6a3"], "dragon"),
     _skin("twingo-space-odyssey", "Twingo Space Odyssey", "Legendaire", "Fantaisie", "Noir spatial, cockpit froid, mission orbitale.", ["#111827", "#7dd3fc", "#dff7ff"], "space"),
     _skin("twingo-gold-edition", "Twingo Gold Edition", "Legendaire", "Fantaisie", "Gold total, pare-chocs bijou.", ["#f5c542", "#fff3a3", "#dff7ff"], "gold"),
-    _skin("twingo-pixel-art", "Twingo Pixel Art", "Legendaire", "Fantaisie", "Une Twingo arcade aux phares carres.", ["#3a86ff", "#ff4f7b", "#dff7ff"], "pixel"),
+    _skin("twingo-pixel-art", "Twingo Pixel Art", "Legendaire", "Fantaisie", "Une Twingo arcade aux phares carrés.", ["#3a86ff", "#ff4f7b", "#dff7ff"], "pixel"),
     _skin("twingo-ghost", "Twingo Ghost", "Legendaire", "Fantaisie", "Blanche fantomatique et presque transparente.", ["#f7f7ff", "#c7d2fe", "#ffffff"], "ghost"),
-    _skin("twingo-charade-classic", "Twingo Charade Classic Edition", "Mythique", "Evenement Charade", "Edition circuit classique, tres speciale.", ["#0f766e", "#f4d487", "#dff7ff"], "rally"),
+    _skin("twingo-charade-classic", "Twingo Charade Classic Edition", "Mythique", "Événement Charade", "Édition circuit classique, très spéciale.", ["#0f766e", "#f4d487", "#dff7ff"], "rally"),
     _skin("twingo-alpine-tribute", "Twingo Alpine Tribute", "Mythique", "Alpine Tribute", "Bleu Alpine, bandes fines, grande classe.", ["#1d9bf0", "#f7f7ff", "#dff7ff"], "rally"),
     _skin("twingo-prototype-1993", "Twingo Prototype 1993", "Mythique", "Prototype 1993", "La Twingo originelle, presque concept.", ["#74c69d", "#ffd84d", "#dff7ff"], "plain"),
-    _skin("twingo-noel", "Twingo Noel", "Mythique", "Evenement Noel", "Bonnet rouge et phares joyeux.", ["#d7263d", "#f7f7ff", "#dff7ff"], "noel"),
-    _skin("twingo-halloween", "Twingo Halloween", "Mythique", "Evenement Halloween", "Regard citrouille et face orange.", ["#f97316", "#111827", "#ffe6c7"], "halloween"),
+    _skin("twingo-noel", "Twingo Noël", "Mythique", "Événement Noël", "Bonnet rouge et phares joyeux.", ["#d7263d", "#f7f7ff", "#dff7ff"], "noel"),
+    _skin("twingo-halloween", "Twingo Halloween", "Mythique", "Événement Halloween", "Regard citrouille et face orange.", ["#f97316", "#111827", "#ffe6c7"], "halloween"),
+    _skin("twingo-2-bleu-electrique", "Twingo 2 Bleu Électrique", "Peu commun", "Twingo 2 (2007)", "La deuxième génération, phares en goutte et bleu franc.", ["#2f5fd0", "#9aa7b5", "#bdefff"], model="twingo-2"),
+    _skin("twingo-2-rouge-flamme", "Twingo 2 Rouge Flamme", "Rare", "Twingo 2 (2007)", "Rouge vif et petit becquet, la citadine des années 2000.", ["#c81e1e", "#1f2937", "#bdefff"], model="twingo-2"),
+    _skin("twingo-3-bleu-glacier", "Twingo 3 Bleu Glacier", "Peu commun", "Twingo 3 (2014)", "Moteur arrière, bandeau noir et bleu glacier.", ["#8fd0d6", "#263544", "#dff7ff"], model="twingo-3"),
+    _skin("twingo-3-orange-valencia", "Twingo 3 Orange Valencia", "Rare", "Twingo 3 (2014)", "Orange pop pour la Twingo à moteur arrière.", ["#ff7a1a", "#263544", "#dff7ff"], model="twingo-3"),
+    _skin("twingo-3-2019-vert-menthe", "Twingo 3 Phase 2 Vert Menthe", "Rare", "Twingo 3 (2019)", "Restylage 2019, signature lumineuse en C.", ["#7fd1b9", "#f7f7ff", "#dff7ff"], model="twingo-3-2019"),
+    _skin("twingo-3-2019-urban-night", "Twingo 3 Phase 2 Urban Night", "Epique", "Twingo 3 (2019)", "Gris nuit et barre chromée, version citadine chic.", ["#3a4150", "#d6b36a", "#dff7ff"], model="twingo-3-2019"),
+    _skin("twingo-4-vert-electrique", "Twingo 4 Vert Électrique", "Epique", "Twingo 4 (électrique)", "La nouvelle électrique, clin d'œil à la Twingo 1.", ["#1fa36b", "#111827", "#dff7ff"], model="twingo-4"),
+    _skin("twingo-4-jaune-retro", "Twingo 4 Jaune Rétro", "Legendaire", "Twingo 4 (électrique)", "Jaune d'origine sur la Twingo du futur.", ["#ffd23f", "#111827", "#dff7ff"], model="twingo-4"),
+    _skin("twingo-4-prototype", "Twingo 4 Prototype", "Mythique", "Twingo 4 (électrique)", "Le prototype blanc nacre, presque concept.", ["#eef2f4", "#7dd3fc", "#ffffff"], model="twingo-4"),
 ]
 
 
@@ -411,7 +378,7 @@ TRAJETS = [
         "distance_hint": 625,
         "reward_xp": 90,
         "reward_coins": 45,
-        "description": "Ouest iberique, soleil, carburant et routes economes.",
+        "description": "Ouest ibérique, soleil, carburant et routes économes.",
     },
     {
         "title": "Amsterdam -> Copenhagen -> Stockholm",
@@ -420,7 +387,7 @@ TRAJETS = [
         "distance_hint": 1455,
         "reward_xp": 220,
         "reward_coins": 95,
-        "description": "Une montee nordique avec brouillard, ponts et neige.",
+        "description": "Une montée nordique avec brouillard, ponts et neige.",
     },
     {
         "title": "Lisbon -> Tyumen",
@@ -429,7 +396,7 @@ TRAJETS = [
         "distance_hint": 5600,
         "reward_xp": 420,
         "reward_coins": 170,
-        "description": "La traversee totale du plateau europeen.",
+        "description": "La traversée totale du plateau européen.",
     },
     {
         "title": "London -> Istanbul",
@@ -456,7 +423,7 @@ TRAJETS = [
         "distance_hint": 3400,
         "reward_xp": 300,
         "reward_coins": 130,
-        "description": "Une diagonale humide, urbaine et tres longue.",
+        "description": "Une diagonale humide, urbaine et très longue.",
     },
     {
         "title": "Nice -> Ljubljana -> Budapest",
@@ -502,7 +469,7 @@ STARTER_TRAJETS = [
     ("Bucharest -> Chisinau", ["BUC", "CHS"], 450),
     ("Istanbul -> Ankara", ["IST", "ANK"], 450),
     ("Ankara -> Istanbul", ["ANK", "IST"], 450),
-    ("Chisinau -> Odesa", ["CHS", "ODE"], 180),
+    ("Chisinau -> Odesa", ["CHS", "ODS"], 180),
     ("Kyiv -> Voronezh", ["KYI", "VOR"], 650),
     ("Minsk -> Vilnius", ["MIN", "VIL"], 185),
     ("Moscow -> Tver", ["MOS", "TVE"], 170),
@@ -517,7 +484,7 @@ TRAJETS.extend(
         "distance_hint": distance,
         "reward_xp": max(45, min(120, round(distance / 5))),
         "reward_coins": max(22, min(58, round(distance / 12))),
-        "description": "Trajet facile de depart depuis une capitale.",
+        "description": "Trajet facile de départ depuis une capitale.",
     }
     for title, cities, distance in STARTER_TRAJETS
     if not any(existing["title"] == title for existing in TRAJETS)
@@ -525,53 +492,57 @@ TRAJETS.extend(
 
 
 SPECIAL_CARDS = [
-    ("radar", "malus", "Radar", "Peu commun", "Vous avez ete flashe: rejoignez la capitale la plus proche pour regler 35 gold.", {"requires_capital_fine": 35, "durability": 0, "event": "radar"}),
-    ("crevaison", "malus", "Crevaison", "Commun", "Rendez-vous au garage le plus proche. Tant que ce n'est pas repare, -5% durabilite par tour.", {"mechanical_malus": "flat_tire", "requires_garage_repair": True, "durability_loss_percent_per_turn": 5, "durability": 0, "event": "crevaison"}),
-    ("panne-moteur", "malus", "Panne moteur", "Rare", "Le moteur fatigue: -10% durabilite par tour jusqu'au garage ou a un ami mecano.", {"mechanical_malus": "engine", "requires_garage_repair": True, "durability_loss_percent_per_turn": 10, "durability": 0, "event": "panne_moteur"}),
-    ("reservoir-perce", "malus", "Reservoir perce", "Peu commun", "Vous perdez 30% du carburant restant.", {"fuel_percent": -30, "durability": 0, "event": "reservoir"}),
-    ("mamie-enterrement", "malus", "Mamie est decedee", "Rare", "Allez a son enterrement: la famille vous appelle vers une ville eloignee.", {"xp": -5, "dice_remaining": -1, "durability": 0, "event": "enterrement"}),
+    ("radar", "malus", "Radar", "Peu commun", "Vous avez été flashé: rejoignez la capitale la plus proche pour régler 35 pièces.", {"requires_capital_fine": 35, "durability": 0, "event": "radar"}),
+    ("crevaison", "malus", "Crevaison", "Commun", "Rendez-vous au garage le plus proche. Tant que ce n'est pas réparé, -5% durabilité par tour.", {"mechanical_malus": "flat_tire", "requires_garage_repair": True, "durability_loss_percent_per_turn": 5, "durability": 0, "event": "crevaison"}),
+    ("panne-moteur", "malus", "Panne moteur", "Rare", "Le moteur fatigue: -10% durabilité par tour jusqu'au garage ou à un ami mécano.", {"mechanical_malus": "engine", "requires_garage_repair": True, "durability_loss_percent_per_turn": 10, "durability": 0, "event": "panne_moteur"}),
+    ("reservoir-perce", "malus", "Réservoir percé", "Peu commun", "Vous perdez 30% du carburant restant.", {"fuel_percent": -30, "durability": 0, "event": "reservoir"}),
+    ("mamie-enterrement", "malus", "Mamie est décédée", "Rare", "Allez à son enterrement: la famille vous appelle vers une ville éloignée.", {"xp": -5, "dice_remaining": -1, "durability": 0, "event": "enterrement"}),
     ("radar-automatique", "malus", "Radar automatique", "Commun", "Le flash part tout seul: -20 XP.", {"xp": -20, "durability": 0, "event": "radar_auto"}),
-    ("pluie-battante", "malus", "Pluie battante", "Commun", "La visibilite chute: -1 case sur le de en cours.", {"dice_remaining": -1, "durability": 0, "event": "pluie"}),
-    ("bouchon-monstrueux", "malus", "Bouchon monstrueux", "Rare", "Deux tours sautes dans un trafic infernal.", {"skip_turns": 2, "durability": 0, "event": "bouchon"}),
-    ("essence-contaminee", "malus", "Essence contaminee", "Rare", "Consommation x2 pendant 2 tours.", {"fuel_multiplier": 2, "turns": 2, "durability": 0, "event": "essence_contaminee"}),
-    ("facture-garage", "malus", "Facture de garage", "Commun", "Votre derniere reparation n'etait pas gratuite: -15 gold.", {"coins": -15, "durability": 0, "event": "facture"}),
-    ("vol-gps", "malus", "Vol de GPS", "Peu commun", "Un joueur vous vole votre GPS: -10 gold pour vous, +10 gold pour lui.", {"steal_gold_random": 10, "durability": 0, "event": "gps"}),
-    ("controle-technique", "malus", "Controle technique surprise", "Peu commun", "Un controle bloque la Twingo: -8 durabilite.", {"durability": -8, "event": "controle"}),
+    ("pluie-battante", "malus", "Pluie battante", "Commun", "La visibilité chute: -1 case sur le de en cours.", {"dice_remaining": -1, "durability": 0, "event": "pluie"}),
+    ("bouchon-monstrueux", "malus", "Bouchon monstrueux", "Rare", "Deux tours sautés dans un trafic infernal.", {"skip_turns": 2, "durability": 0, "event": "bouchon"}),
+    ("essence-contaminee", "malus", "Essence contaminée", "Rare", "Consommation x2 pendant 2 tours.", {"fuel_multiplier": 2, "turns": 2, "durability": 0, "event": "essence_contaminee"}),
+    ("facture-garage", "malus", "Facture de garage", "Commun", "Votre dernière réparation n'était pas gratuite: -15 pièces.", {"coins": -15, "durability": 0, "event": "facture"}),
+    ("vol-gps", "malus", "Vol de GPS", "Peu commun", "Un joueur vous vole votre GPS: -10 pièces pour vous, +10 pièces pour lui.", {"steal_gold_random": 10, "durability": 0, "event": "gps"}),
+    ("controle-technique", "malus", "Contrôle technique surprise", "Peu commun", "Un contrôle bloque la Twingo: -8 durabilité.", {"durability": -8, "event": "controle"}),
     ("kit-anticrevaison", "bonus", "Kit anticrevaison", "Commun", "Annule une crevaison active.", {"resolve_mechanical": "flat_tire", "durability": 0, "successful_events": 1, "event": "kit"}),
-    ("anniversaire", "bonus", "C'est votre anniversaire", "Rare", "Chaque joueur vous offre 20 gold.", {"coins_from_each_player": 20, "durability": 0, "successful_events": 1, "event": "anniversaire"}),
-    ("essence-eco", "bonus", "Essence Eco", "Peu commun", "-25% consommation pendant 2 tours.", {"fuel_discount_percent": 25, "turns": 2, "durability": 0, "successful_events": 1, "event": "eco"}),
-    ("route-secrete", "bonus", "Route secrete", "Peu commun", "+1 case au choix sur le de en cours.", {"dice_remaining": 1, "durability": 0, "successful_events": 1, "event": "route_secrete"}),
-    ("ami-mecano", "bonus", "Ami mecano", "Rare", "Supprime un malus mecanique actif.", {"resolve_mechanical": "any", "durability": 0, "successful_events": 1, "event": "mecano"}),
+    ("anniversaire", "bonus", "C'est votre anniversaire", "Rare", "Chaque joueur vous offre 20 pièces.", {"coins_from_each_player": 20, "durability": 0, "successful_events": 1, "event": "anniversaire"}),
+    ("essence-eco", "bonus", "Essence Éco", "Peu commun", "-25% consommation pendant 2 tours.", {"fuel_discount_percent": 25, "turns": 2, "durability": 0, "successful_events": 1, "event": "eco"}),
+    ("route-secrete", "bonus", "Route secrète", "Peu commun", "+1 case au choix sur le de en cours.", {"dice_remaining": 1, "durability": 0, "successful_events": 1, "event": "route_secrete"}),
+    ("ami-mecano", "bonus", "Ami mécano", "Rare", "Supprime un malus mécanique actif.", {"resolve_mechanical": "any", "durability": 0, "successful_events": 1, "event": "mecano"}),
     ("demi-plein-offert", "bonus", "Demi-plein offert", "Commun", "+50% essence.", {"fuel_capacity_percent": 50, "durability": 0, "successful_events": 1, "event": "demi_plein"}),
-    ("sponsor-local", "bonus", "Sponsor local", "Peu commun", "Un commerce local vous sponsorise: +30 gold.", {"coins": 30, "durability": 0, "successful_events": 1, "event": "sponsor"}),
-    ("livraison-amazon", "bonus", "Livraison Amazon", "Peu commun", "Livrez vite un colis dans une capitale proche: avance immediate de +40 gold.", {"coins": 40, "durability": 0, "successful_events": 1, "event": "amazon"}),
-    ("ami-perdu", "bonus", "Ami perdu", "Peu commun", "Un ami vous demande de venir le chercher: +30 XP si vous acceptez le detour.", {"xp": 30, "durability": 0, "successful_events": 1, "event": "ami_perdu"}),
-    ("defi-twingo-club", "bonus", "Defi Twingo Club", "Rare", "Le club vous chauffe: +20 gold et +1 case si vous tentez le defi.", {"coins": 20, "dice_remaining": 1, "durability": 0, "successful_events": 1, "event": "defi"}),
-    ("meteo-parfaite", "bonus", "Meteo parfaite", "Commun", "Le soleil vous porte chance: +2 cases au prochain deplacement.", {"dice_remaining": 2, "durability": 0, "successful_events": 1, "event": "meteo_parfaite"}),
-    ("aire-de-repos", "bonus", "Aire de repos", "Commun", "Petite pause, grosse respiration: +8 durabilite.", {"durability": 8, "successful_events": 1, "event": "repos"}),
-    ("cafe-serre", "bonus", "Cafe serre", "Commun", "Le conducteur est reveille: +10 XP.", {"xp": 10, "durability": 0, "successful_events": 1, "event": "cafe"}),
-    ("klaxon-amical", "bonus", "Klaxon amical", "Commun", "Un salut de Twingo a Twingo: +8 gold et le moral remonte.", {"coins": 8, "durability": 1, "successful_events": 1, "event": "klaxon"}),
-    ("creneau-parfait", "bonus", "Creneau parfait", "Commun", "La manoeuvre est magnifique: +1 case et +5 XP.", {"dice_remaining": 1, "xp": 5, "durability": 0, "successful_events": 1, "event": "creneau"}),
-    ("autoradio-nostalgie", "bonus", "Autoradio bloque sur Nostalgie", "Commun", "Tout le monde chante, meme la boite a gants: +15 XP.", {"xp": 15, "durability": 0, "successful_events": 1, "event": "autoradio"}),
-    ("sticker-93", "bonus", "Sticker 93", "Peu commun", "Un autocollant collector donne du style: +10 gold, +3 durabilite.", {"coins": 10, "durability": 3, "successful_events": 1, "event": "sticker_93"}),
-    ("appel-de-phare-club", "bonus", "Appel de phare Twingo Club", "Peu commun", "Le club vous ouvre la voie: +1 case, +5 durabilite.", {"dice_remaining": 1, "durability": 5, "successful_events": 1, "event": "appel_phare"}),
+    ("sponsor-local", "bonus", "Sponsor local", "Peu commun", "Un commerce local vous sponsorisé: +30 pièces.", {"coins": 30, "durability": 0, "successful_events": 1, "event": "sponsor"}),
+    ("livraison-amazon", "bonus", "Livraison Amazon", "Peu commun", "Livrez vite un colis dans une capitale proche: avance immédiate de +40 pièces.", {"coins": 40, "durability": 0, "successful_events": 1, "event": "amazon"}),
+    ("ami-perdu", "bonus", "Ami perdu", "Peu commun", "Un ami vous demande de venir le chercher: +30 XP si vous acceptez le détour.", {"xp": 30, "durability": 0, "successful_events": 1, "event": "ami_perdu"}),
+    ("defi-twingo-club", "bonus", "Défi Twingo Club", "Rare", "Le club vous chauffe: +20 pièces et +1 case si vous tentez le défi.", {"coins": 20, "dice_remaining": 1, "durability": 0, "successful_events": 1, "event": "defi"}),
+    ("meteo-parfaite", "bonus", "Météo parfaite", "Commun", "Le soleil vous porte chance: +2 cases au prochain déplacement.", {"dice_remaining": 2, "durability": 0, "successful_events": 1, "event": "meteo_parfaite"}),
+    ("aire-de-repos", "bonus", "Aire de repos", "Commun", "Petite pause, grosse respiration: +8 durabilité.", {"durability": 8, "successful_events": 1, "event": "repos"}),
+    ("cafe-serre", "bonus", "Café serré", "Commun", "Le conducteur est réveillé: +10 XP.", {"xp": 10, "durability": 0, "successful_events": 1, "event": "cafe"}),
+    ("klaxon-amical", "bonus", "Klaxon amical", "Commun", "Un salut de Twingo à Twingo: +8 pièces et le moral remonte.", {"coins": 8, "durability": 1, "successful_events": 1, "event": "klaxon"}),
+    ("creneau-parfait", "bonus", "Créneau parfait", "Commun", "La manœuvre est magnifique: +1 case et +5 XP.", {"dice_remaining": 1, "xp": 5, "durability": 0, "successful_events": 1, "event": "creneau"}),
+    ("autoradio-nostalgie", "bonus", "Autoradio bloqué sur Nostalgie", "Commun", "Tout le monde chante, même la boîte à gants: +15 XP.", {"xp": 15, "durability": 0, "successful_events": 1, "event": "autoradio"}),
+    ("sticker-93", "bonus", "Sticker 93", "Peu commun", "Un autocollant collector donne du style: +10 pièces, +3 durabilité.", {"coins": 10, "durability": 3, "successful_events": 1, "event": "sticker_93"}),
+    ("appel-de-phare-club", "bonus", "Appel de phare Twingo Club", "Peu commun", "Le club vous ouvre la voie: +1 case, +5 durabilité.", {"dice_remaining": 1, "durability": 5, "successful_events": 1, "event": "appel_phare"}),
 ]
 
 
 EVENTS = [
-    ("radar", "Radar", "malus", "Petit exces repere sur l'autoroute.", {"coins": -15, "xp": -5, "durability": -1}),
-    ("bouchon", "Bouchon", "malus", "Ca klaxonne mais la Twingo garde le sourire.", {"fuel": -3, "durability": -3}),
-    ("panne", "Panne", "malus", "Voyant allume: le prochain vrai arret doit etre un garage.", {"repairs_needed": 1, "durability": -15}),
-    ("garage", "Garage obligatoire", "malus", "Controle technique improvise.", {"repairs_needed": 1, "durability": -8}),
+    ("radar", "Radar", "malus", "Petit excès repère sur l'autoroute.", {"coins": -15, "xp": -5, "durability": -1}),
+    ("bouchon", "Bouchon", "malus", "Ça klaxonne mais la Twingo garde le sourire.", {"fuel": -3, "durability": -3}),
+    ("panne", "Panne", "malus", "Voyant allume: le prochain vrai arrêt doit être un garage.", {"repairs_needed": 1, "durability": -15}),
+    ("garage", "Garage obligatoire", "malus", "Contrôle technique improvisé.", {"repairs_needed": 1, "durability": -8}),
     ("covoiture", "Covoitureurs", "bonus", "Des passagers laissent un bon pourboire.", {"coins": 25, "xp": 15, "durability": 3, "successful_events": 1}),
-    ("courses", "Courses a faire", "bonus", "Detour utile, mini-objectif coche.", {"xp": 20, "durability": 4, "successful_events": 1}),
+    ("courses", "Courses à faire", "bonus", "Détour utile, mini-objectif coché.", {"xp": 20, "durability": 4, "successful_events": 1}),
 ]
 
 
 ACHIEVEMENTS = [
-    ("premier-trajet", "Premier trajet", "Completer une carte Trajet.", "completed_trajets", 1, 30),
+    ("premier-trajet", "Premier trajet", "Compléter une carte Trajet.", "completed_trajets", 1, 30),
     ("routard-1000", "Routard 1000", "Parcourir 1000 km.", "distance_km", 1000, 40),
-    ("anti-galere", "Anti-galere", "Reussir 3 evenements bonus.", "successful_events", 3, 50),
+    ("anti-galere", "Anti-galère", "Réussir 3 événements bonus.", "successful_events", 3, 50),
+    ("voyageur", "Voyageur", "Compléter 5 cartes Trajet.", "completed_trajets", 5, 60),
+    ("corniche", "Route de corniche", "Parcourir 2500 km.", "distance_km", 2500, 70),
+    ("haute-montagne", "Haute montagne", "Parcourir 5000 km.", "distance_km", 5000, 100),
+    ("bonne-compagnie", "Bonne compagnie", "Réussir 10 événements bonus.", "successful_events", 10, 90),
 ]
 
 
@@ -665,6 +636,10 @@ def seed_database(conn):
             trajet_id = cursor.lastrowid
         else:
             trajet_id = existing["id"]
+            conn.execute(
+                "UPDATE trajets SET description = ?, city_ids_json = ? WHERE id = ?",
+                (trajet["description"], json.dumps(trajet["cities"]), trajet_id),
+            )
 
         conn.execute(
             """
@@ -680,6 +655,7 @@ def seed_database(conn):
                 trajet_id,
             ),
         )
+        conn.execute("UPDATE cards SET description = ? WHERE trajet_id = ? AND type = 'trajet'", (trajet["description"], trajet_id))
 
     special_slugs = [card[0] for card in SPECIAL_CARDS]
     placeholders = ",".join("?" for _ in special_slugs)
@@ -732,11 +708,16 @@ def seed_database(conn):
             (name, event_type, description, json.dumps(effect), slug),
         )
 
-    if not table_has_rows(conn, "achievements"):
-        conn.executemany(
-            """
-            INSERT INTO achievements (slug, name, description, condition_key, threshold, reward_xp)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            ACHIEVEMENTS,
-        )
+    conn.executemany(
+        """
+        INSERT INTO achievements (slug, name, description, condition_key, threshold, reward_xp)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(slug) DO UPDATE SET
+            name = excluded.name,
+            description = excluded.description,
+            condition_key = excluded.condition_key,
+            threshold = excluded.threshold,
+            reward_xp = excluded.reward_xp
+        """,
+        ACHIEVEMENTS,
+    )

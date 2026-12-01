@@ -24,6 +24,8 @@ def register(router):
     router.add("GET", "/api/sessions/spawns", game_controller.spawns)
     router.add("POST", "/api/sessions/select-spawn", game_controller.select_game_spawn)
     router.add("POST", "/api/sessions/start", game_controller.start_game_session)
+    router.add("POST", "/api/sessions/add-bot", game_controller.add_session_bot)
+    router.add("POST", "/api/sessions/remove-bot", game_controller.remove_session_bot)
     router.add("POST", "/api/sessions/choose-starting-trajets", game_controller.choose_game_starting_trajets)
     router.add("POST", "/api/sessions/leave", game_controller.leave_game_session)
     router.add("POST", "/api/sessions/end-turn", game_controller.end_turn)

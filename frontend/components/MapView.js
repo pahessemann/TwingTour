@@ -1,5 +1,6 @@
 import { escapeHtml } from "../services/html.js";
-import { EUROPE_COUNTRY_LABELS, EUROPE_COUNTRY_PATHS } from "../assets/europeCountries.js";
+import { EUROPE_BOARD_LABELS, EUROPE_BOARD_PATHS } from "../assets/europeBoard.js";
+import { boardDecor, boardDefs, cityPin, displayCity, displayCountry, landmarkFor, sameSpot, medallionLayout, playerToken, reachableSteps, routeTiles, skinImage, tripRouteIds } from "./BoardArt.js";
 
 const NODE_TYPES = {
   card: "card",
@@ -13,105 +14,22 @@ const NODE_TYPES = {
   weather: "weather",
 };
 
-const ROAD_SPEED_LABEL = { autoroute: "faible conso, peage eleve", nationale: "conso et usure moyennes", departementale: "forte conso, forte usure" };
+const ROAD_SPEED_LABEL = { autoroute: "faible conso, péage élevé", nationale: "conso et usure moyennes", departementale: "forte conso, forte usure" };
 const ROAD_DURABILITY_COST = { autoroute: 3, nationale: 7, departementale: 13 };
-const CASE_LABEL = { city: "Ville", bonus: "Bonus", malus: "Malus", event: "Evenement", bifurcation: "Bifurcation", empty: "Route" };
+const CASE_LABEL = { city: "Ville", bonus: "Bonus", malus: "Malus", event: "Événement", bifurcation: "Bifurcation", empty: "Route" };
 const FEATURE_LABELS = {
   card: "Bonus/Malus",
   tasks: "Missions",
   bonus: "Bonus",
   station: "Station",
   garage: "Garage",
-  peage: "Peage",
-  weather: "Meteo",
+  peage: "Péage",
+  weather: "Météo",
 };
 
 
-function showBoardCases(zoom) {
-  return zoom >= 1.48;
-}
-
-
-function boardRoutePath(route, progression, zoom) {
-  const currentRoute = progression.board_position?.route_id === route.id;
-  const connectedToCurrent = route.from_node_id === progression.current_node_id || route.to_node_id === progression.current_node_id;
-  const showCases = showBoardCases(zoom) && (currentRoute || connectedToCurrent);
-  const width = (showCases ? Math.max(8, 13 / Math.max(1, zoom)) : Math.max(7, 10 / Math.max(0.9, zoom))).toFixed(2);
-  const segments = [];
-  for (let index = 0; index < route.cases.length - 1; index += 1) {
-    const from = route.cases[index];
-    const to = route.cases[index + 1];
-    segments.push(`<line class="board-segment route-${route.road_type} ${currentRoute ? "is-current-route" : ""} ${showCases ? "is-case-backbone" : "is-overview-line"}" x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}" style="stroke-width:${width}px" />`);
-  }
-  if (!showCases) {
-    return segments.join("");
-  }
-  const tileHeight = {
-    autoroute: 19,
-    nationale: 18,
-    departementale: 16,
-  }[route.road_type] || 17;
-  const marker = Math.max(3.5, 7 / Math.max(1, zoom));
-  const cases = route.cases.slice(1, -1).map((item) => {
-    const previous = route.cases[Math.max(0, item.index - 1)];
-    const next = route.cases[Math.min(route.cases.length - 1, item.index + 1)];
-    const prevDx = item.x - previous.x;
-    const prevDy = item.y - previous.y;
-    const nextDx = next.x - item.x;
-    const nextDy = next.y - item.y;
-    const prevDistance = Math.hypot(prevDx, prevDy);
-    const nextDistance = Math.hypot(nextDx, nextDy);
-    const dx = nextDistance >= prevDistance ? nextDx : prevDx;
-    const dy = nextDistance >= prevDistance ? nextDy : prevDy;
-    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
-    const tileWidth = Math.max(tileHeight * 1.15, Math.min(66, (prevDistance + nextDistance) / 2 + 4));
-    const halfW = tileWidth / 2;
-    const halfH = tileHeight / 2;
-    return `
-      <g class="board-tile ${currentRoute ? "is-current-route" : ""}">
-        <rect class="board-case route-${route.road_type} case-${item.kind}" x="${(item.x - halfW).toFixed(2)}" y="${(item.y - halfH).toFixed(2)}" width="${tileWidth.toFixed(2)}" height="${tileHeight.toFixed(2)}" rx="2" transform="rotate(${angle.toFixed(2)} ${item.x} ${item.y})">
-          <title>${CASE_LABEL[item.kind] || "Case"} - case ${item.index}/${route.case_count}</title>
-        </rect>
-        ${item.kind !== "empty" ? `<circle class="board-case-marker marker-${item.kind}" cx="${item.x}" cy="${item.y}" r="${marker.toFixed(2)}" />` : ""}
-      </g>
-    `;
-  }).join("");
-  return `${segments.join("")}${cases}`;
-}
-
-
-function octagonPoints(x, y, radius) {
-  const points = [];
-  for (let index = 0; index < 8; index += 1) {
-    const angle = Math.PI / 8 + index * Math.PI / 4;
-    points.push(`${(x + Math.cos(angle) * radius).toFixed(2)},${(y + Math.sin(angle) * radius).toFixed(2)}`);
-  }
-  return points.join(" ");
-}
-
-
-function nodeGlyph(node, progression, adjacentIds, cityStates, zoom) {
-  const feature = cityStates[node.id]?.feature_type || node.node_type;
-  const current = progression.current_node_id === node.id;
-  const visited = progression.visited_nodes.includes(node.id);
-  const reachable = adjacentIds.has(node.id);
-  const priority = node.is_capital || current || reachable;
-  const labelSize = ((priority ? 17 : 14) / Math.max(1, zoom * 0.92)).toFixed(2);
-  const labelOffset = ((priority ? 38 : 33) / zoom).toFixed(2);
-  const dotRadius = (priority ? 18 : 14) / Math.max(0.85, zoom * 0.9);
-  const haloRadius = (reachable ? 34 : priority ? 29 : 23) / Math.max(0.85, zoom * 0.9);
-  const iconSize = ((priority ? 18 : 15) / Math.max(0.9, zoom * 0.96)).toFixed(2);
-  const iconOffset = (iconSize / 2).toFixed(2);
-  const capitalSize = (20 / Math.max(1, zoom * 0.92)).toFixed(2);
-  return `
-    <g class="node ${priority ? "is-priority" : ""} ${node.is_capital ? "is-capital" : ""} ${current ? "is-current" : ""} ${visited ? "is-visited" : ""} ${reachable ? "is-reachable" : ""}" data-node-id="${node.id}" tabindex="0" role="button" aria-label="${node.city}">
-      <polygon class="node-halo" points="${octagonPoints(node.x, node.y, haloRadius)}" />
-      <polygon class="node-dot" points="${octagonPoints(node.x, node.y, dotRadius)}" />
-      <use class="node-icon" href="#icon-${NODE_TYPES[feature] || "city"}" x="${node.x - iconOffset}" y="${node.y - iconOffset}" width="${iconSize}" height="${iconSize}"></use>
-      ${node.is_capital ? `<use class="capital-icon" href="#icon-capital" x="${node.x + (12 / zoom)}" y="${node.y - (33 / zoom)}" width="${capitalSize}" height="${capitalSize}"></use>` : ""}
-      <text class="node-label ${priority ? "is-priority-label" : ""}" x="${node.x}" y="${node.y + Number(labelOffset)}" style="font-size: ${labelSize}px">${node.city}</text>
-    </g>
-  `;
+function pinScale(zoom) {
+  return Math.max(0.55, Math.min(0.95, 1.05 / Math.pow(zoom, 0.55)));
 }
 
 
@@ -125,7 +43,7 @@ function tasksForNode(node, cityStates, canAct, isCurrent, session, collapsed) {
     <div class="node-tasks ${collapsed ? "is-collapsed" : ""}">
       <div class="node-tasks-header">
         <strong>Missions disponibles</strong>
-        <button class="mini-button" data-action="toggle-city-missions" type="button">${collapsed ? "Afficher" : "Reduire"}</button>
+        <button class="mini-button" data-action="toggle-city-missions" type="button">${collapsed ? "Afficher" : "Réduire"}</button>
       </div>
       ${collapsed ? `
         <p class="node-tasks-summary">${hiddenCount} mission${hiddenCount > 1 ? "s" : ""} disponible${hiddenCount > 1 ? "s" : ""} dans cette ville.</p>
@@ -133,7 +51,7 @@ function tasksForNode(node, cityStates, canAct, isCurrent, session, collapsed) {
         const activeByMe = String(task.active_by) === String(currentUserId);
         const activeByOther = task.active_by && !activeByMe;
         const enabled = canAct && isCurrent && !task.completed_by && !activeByOther && (!hasActiveMission || activeByMe);
-        const status = task.completed_by ? "Finie" : activeByMe ? "Active" : activeByOther ? "Prise" : `${task.reward_coins} pieces / ${task.duration_turns || 1} tour`;
+        const status = task.completed_by ? "Finie" : activeByMe ? "Active" : activeByOther ? "Prise" : `${task.reward_coins} pièces · ${task.duration_turns || 1} tour${(task.duration_turns || 1) > 1 ? "s" : ""}`;
         return `
           <button class="task-row" data-activate-task="${task.difficulty}" ${enabled ? "" : "disabled"} type="button">
             <span>${task.title}</span>
@@ -147,18 +65,85 @@ function tasksForNode(node, cityStates, canAct, isCurrent, session, collapsed) {
 
 
 function nodeName(nodesById, nodeId) {
-  return nodesById.get(nodeId)?.city || nodeId;
+  const city = nodesById.get(nodeId)?.city;
+  return city ? displayCity(city) : nodeId;
 }
 
 
-function routeDirection(route, currentNodeId, nodesById, canAct, diceRemaining) {
+const ROAD_LABEL = { autoroute: "Autoroute", nationale: "Nationale", departementale: "Départementale" };
+const WEATHER_LABEL = { clear: "Ensoleillé", sun: "Ensoleillé", rain: "Pluie", snow: "Neige", fog: "Brouillard", wind: "Vent", storm: "Orage", cloudy: "Nuageux" };
+
+
+// Une direction est risquée si, après l'avoir parcourue, il ne reste pas assez
+// de carburant pour rejoindre la station la plus proche depuis la ville d'arrivée.
+function fuelRisk(session, fuel, targetNodeId, litersToTarget) {
+  const toStation = session?.fuel_to_station?.[targetNodeId];
+  if (!toStation) return "";
+  if (fuel < litersToTarget) return "empty";
+  return fuel < litersToTarget + toStation[0] ? "risky" : "";
+}
+
+function riskLabel(risk) {
+  if (risk === "empty") return '<em class="fuel-risk">Panne sèche sur cette route</em>';
+  if (risk === "risky") return '<em class="fuel-risk">Plus assez pour rejoindre une station ensuite</em>';
+  return "";
+}
+
+function routeDirection(route, currentNodeId, nodesById, canAct, diceRemaining, session = null, fuel = 35) {
   const targetNodeId = route.from_node_id === currentNodeId ? route.to_node_id : route.from_node_id;
+  const risk = fuelRisk(session, fuel, targetNodeId, route.fuel_cost);
   return `
-    <button class="direction-button route-${route.road_type}" data-move-to="${targetNodeId}" data-route-id="${route.id}" ${canAct && diceRemaining ? "" : "disabled"} type="button">
+    <button class="direction-button route-${route.road_type} ${risk ? "is-risky" : ""}" data-move-to="${targetNodeId}" data-route-id="${route.id}" ${canAct && diceRemaining ? "" : "disabled"} type="button">
       <strong>${nodeName(nodesById, targetNodeId)}</strong>
-      <span>${route.road_type} · ${route.case_count} cases · ${route.fuel_cost}L · ${route.cost_coins} pieces</span>
+      <span>${ROAD_LABEL[route.road_type] || route.road_type} · ${route.case_count} cases · ${route.fuel_cost} L${route.cost_coins ? " · " + route.cost_coins + " pièces" : ""}</span>
+      ${riskLabel(risk)}
     </button>
   `;
+}
+
+// Rencontre : quand on partage la ville ou la case d'un autre pilote pendant son tour.
+function encounterBlock(session, canAct) {
+  const me = session?.me;
+  if (!me || !session.is_my_turn) return "";
+  const others = (session.players || []).filter((player) => player.user_id !== me.user_id && sameSpot(me, player));
+  if (!others.length) return "";
+  const used = Number(me.last_interaction_turn || 0) === Number(session.turn_number);
+  const names = others.map((player) => escapeHtml(player.display_name)).join(", ");
+  if (used) return `<div class="encounter-card is-done"><strong>Tu croises ${names}</strong><span>Rencontre déjà faite ce tour.</span></div>`;
+  return `
+    <div class="encounter-card">
+      <strong>Tu croises ${names} !</strong>
+      ${others.map((player) => `
+        <div class="encounter-actions">
+          ${others.length > 1 ? `<em>${escapeHtml(player.display_name)}</em>` : ""}
+          <button class="ghost-button" data-player-interaction="gift_coins" data-target-user-id="${player.user_id}" ${canAct ? "" : "disabled"} type="button" title="Offrir 10 pièces">+10 pièces</button>
+          <button class="ghost-button" data-player-interaction="gift_fuel" data-target-user-id="${player.user_id}" ${canAct ? "" : "disabled"} type="button" title="Partager 5 L d'essence">+5 L</button>
+          <button class="ghost-button" data-player-interaction="twingo_challenge" data-target-user-id="${player.user_id}" ${canAct ? "" : "disabled"} type="button" title="Mise de 10 pièces : le plus gros dé gagne">Défi Twingo</button>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function reserveBanner(progression, nodesById) {
+  const reserve = progression.fuel_reserve;
+  if (!reserve?.alert) return "";
+  const station = nodeName(nodesById, reserve.station_id);
+  const body = reserve.critical
+    ? `Il faut ${reserve.needed} L pour rejoindre ${station}, il t'en reste ${progression.fuel}. La dépanneuse coûte deux pleins.`
+    : `Plus que ${progression.fuel} L : la station la plus proche (${station}) en demande ${reserve.needed}. Fais le plein.`;
+  return `<div class="reserve-alert ${reserve.critical ? "is-critical" : ""}" role="status"><strong>${reserve.critical ? "Panne imminente" : "Réserve"}</strong><span>${body}</span></div>`;
+}
+
+
+function diceFace(value) {
+  const spots = {
+    1: [[50, 50]], 2: [[28, 28], [72, 72]], 3: [[26, 26], [50, 50], [74, 74]], 4: [[28, 28], [72, 28], [28, 72], [72, 72]],
+    5: [[27, 27], [73, 27], [50, 50], [27, 73], [73, 73]], 6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
+  }[value] || [];
+  return '<svg class="dice-face" viewBox="0 0 100 100" aria-hidden="true"><rect x="6" y="10" width="88" height="86" rx="20" fill="#d9d2c4"/><rect x="6" y="4" width="88" height="86" rx="20" fill="#fffdf7" stroke="#cfc6b4" stroke-width="2.5"/>' +
+    spots.map(([x, y]) => '<circle cx="' + x + '" cy="' + (y - 3) + '" r="8.5" fill="#2d2a26"/>').join("") +
+    (value ? "" : '<text x="50" y="62" text-anchor="middle" font-size="40" font-weight="700" fill="#b9ae98">?</text>') + "</svg>";
 }
 
 
@@ -185,101 +170,114 @@ function playerBoardPoint(player, nodesById, routes) {
 }
 
 
-function playerMarkers(session, skins, nodesById, routes) {
+function playerMarkers(session, skins, nodesById, routes, zoom) {
   const players = session?.players || [];
   if (!players.length) return "";
   const placed = new Map();
-  const markers = players.map((player) => {
+  const scale = pinScale(zoom);
+  const tokens = players.map((player) => {
     const point = playerBoardPoint(player, nodesById, routes);
-    if (!point) return "";
-    const key = `${Math.round(point.x)}:${Math.round(point.y)}`;
+    if (!point) return null;
+    const key = Math.round(point.x) + ":" + Math.round(point.y);
     const index = placed.get(key) || 0;
     placed.set(key, index + 1);
-    const radius = index ? 28 : 0;
-    const angle = (index % 6) * Math.PI / 3;
-    const offsetX = Math.round(Math.cos(angle) * radius);
-    const offsetY = Math.round(Math.sin(angle) * radius);
+    const offset = index ? 26 * scale : 0;
+    const angle = (index % 6) * Math.PI / 3 + Math.PI / 6;
     const skin = skins.find((item) => item.slug === player.equipped_skin_slug) || skins.find((item) => item.unlocked) || skins[0];
-    const name = escapeHtml(player.display_name || player.email || "Joueur");
-    const markerClasses = [
-      "player-marker",
-      player.user_id === session.me?.user_id ? "is-me" : "",
-      player.user_id === session.current_turn_user_id ? "is-current-turn" : "",
-    ].filter(Boolean).join(" ");
-    return `
-      <g class="${markerClasses}" transform="translate(${point.x + offsetX} ${point.y + offsetY})">
-        <title>${name}</title>
-        <circle class="player-marker-backdrop" cx="0" cy="-28" r="22"></circle>
-        ${skin?.asset ? `<image href="${skin.asset}" x="-30" y="-52" width="60" height="42" filter="url(#soft-shadow)" />` : ""}
-        <text class="player-marker-label" x="0" y="-58">${playerInitials(player)}</text>
-      </g>
-    `;
-  }).join("");
-  return `<g class="player-markers">${markers}</g>`;
+    const atCity = (player.board_position?.kind || "city") === "city" ? 1 : 0;
+    return {
+      y: point.y,
+      html: playerToken(player, { x: point.x + atCity * 34 * scale + Math.cos(angle) * offset, y: point.y + atCity * 8 * scale + Math.sin(angle) * offset * 0.6 }, skin, {
+        scale,
+        me: player.user_id === session.me?.user_id,
+        turn: player.user_id === session.current_turn_user_id,
+      }),
+    };
+  }).filter(Boolean).sort((a, b) => a.y - b.y);
+  return '<g class="player-tokens">' + tokens.map((item) => item.html).join("") + "</g>";
 }
 
 
 function dicePanel(map, progression, nodesById, canAct, session) {
   const board = progression.board_position || { kind: "city", node_id: progression.current_node_id };
   const locked = session?.me?.mission_locked_turns || 0;
-  const canRoll = session?.is_my_turn && !locked && !progression.dice_remaining;
-  const canStay = session?.is_my_turn && !locked && board.kind === "city" && progression.dice_remaining > 0;
+  const myTurn = Boolean(session?.is_my_turn);
+  const remaining = Number(progression.dice_remaining || 0);
+  const canRoll = myTurn && !locked && !remaining;
   let directions = [];
   if (board.kind === "city") {
     directions = (map.board_routes || [])
       .filter((route) => route.from_node_id === progression.current_node_id || route.to_node_id === progression.current_node_id)
-      .map((route) => routeDirection(route, progression.current_node_id, nodesById, canAct, progression.dice_remaining));
+      .map((route) => routeDirection(route, progression.current_node_id, nodesById, canAct, remaining, session, Number(progression.fuel || 0)));
   } else {
     const route = (map.board_routes || []).find((item) => item.id === board.route_id);
     if (route) {
       const oppositeNodeId = board.target_node_id === route.to_node_id ? route.from_node_id : route.to_node_id;
       const continueRemaining = Math.abs((board.target_node_id === route.to_node_id ? route.case_count : 0) - board.index);
       const returnRemaining = Math.abs((oppositeNodeId === route.to_node_id ? route.case_count : 0) - board.index);
+      const perCase = route.fuel_cost / Math.max(1, route.case_count);
+      const fuelNow = Number(progression.fuel || 0);
+      const continueRisk = fuelRisk(session, fuelNow, board.target_node_id, continueRemaining * perCase);
+      const returnRisk = fuelRisk(session, fuelNow, oppositeNodeId, returnRemaining * perCase);
       directions = [
-        `
-        <button class="direction-button route-${route.road_type}" data-move-to="${board.target_node_id}" data-route-id="${route.id}" ${canAct && progression.dice_remaining ? "" : "disabled"} type="button">
+        `<button class="direction-button route-${route.road_type} ${continueRisk ? "is-risky" : ""}" data-move-to="${board.target_node_id}" data-route-id="${route.id}" ${canAct && remaining ? "" : "disabled"} type="button">
           <strong>Continuer vers ${nodeName(nodesById, board.target_node_id)}</strong>
           <span>${continueRemaining} cases restantes</span>
-        </button>
-      `,
-        `
-        <button class="direction-button route-${route.road_type}" data-move-to="${oppositeNodeId}" data-route-id="${route.id}" ${canAct && progression.dice_remaining ? "" : "disabled"} type="button">
-          <strong>Faire demi-tour vers ${nodeName(nodesById, oppositeNodeId)}</strong>
+          ${riskLabel(continueRisk)}
+        </button>`,
+        `<button class="direction-button route-${route.road_type} ${returnRisk ? "is-risky" : ""}" data-move-to="${oppositeNodeId}" data-route-id="${route.id}" ${canAct && remaining ? "" : "disabled"} type="button">
+          <strong>Demi-tour vers ${nodeName(nodesById, oppositeNodeId)}</strong>
           <span>${returnRemaining} cases restantes</span>
-        </button>
-      `,
+          ${riskLabel(returnRisk)}
+        </button>`,
       ];
     }
   }
+  const title = locked ? "Mission en cours" : !myTurn ? "Patiente un peu" : remaining ? remaining + " case" + (remaining > 1 ? "s" : "") + " à parcourir" : "À toi de jouer";
+  const hint = locked ? locked + " tour" + (locked > 1 ? "s" : "") + " d'immobilisation" : !myTurn ? "Un autre pilote joue son tour." : remaining ? "Clique une case numérotée ou une route." : "Lance le dé pour avancer.";
   return `
-    <aside class="dice-panel">
-      <div class="dice-readout">
-        <span>De</span>
-        <strong>${progression.dice_remaining ? progression.turn_roll : "-"}</strong>
-        <em>${progression.dice_remaining ? `${progression.dice_remaining} case(s) restantes` : "a lancer"}</em>
+    <aside class="dice-panel ${myTurn ? "is-my-turn" : ""}">
+      <div class="dice-row">
+        ${diceFace(remaining ? progression.turn_roll : 0)}
+        <div class="dice-info">
+          <strong>${title}</strong>
+          <span>${hint}</span>
+        </div>
       </div>
-      <button class="primary-button" data-action="roll-die" ${canRoll ? "" : "disabled"} type="button">Lancer le de</button>
-      ${canStay ? `<button class="ghost-button" data-action="end-turn" type="button">Rester dans cette ville</button>` : ""}
-      <div class="direction-list">
-        ${directions.length ? directions.join("") : `<p class="empty-state">Aucune direction disponible.</p>`}
-      </div>
+      ${reserveBanner(progression, nodesById)}
+      ${encounterBlock(session, canAct)}
+      ${remaining && directions.length ? '<div class="direction-list">' + directions.join("") + "</div>" : ""}
+      ${canRoll || myTurn ? '<div class="dice-actions">' +
+        (canRoll ? '<button class="primary-button" data-action="roll-die" type="button">Lancer le dé</button>' : "") +
+        (myTurn ? '<button class="end-turn-button" data-action="end-turn" type="button">Fin du tour</button>' : "") +
+      "</div>" : ""}
     </aside>
   `;
 }
 
 
-function mapLeaderboard(session) {
+function mapLeaderboard(session, skins) {
   const rows = session?.leaderboard || [];
+  const target = session?.victory_target || 50;
+  const players = new Map((session?.players || []).map((player) => [String(player.user_id), player]));
   return `
     <aside class="map-leaderboard">
-      <span class="eyebrow">Leaderboard</span>
+      <span class="eyebrow">${session?.game_mode === "tour_europe" ? "Classement" : "Course aux " + target + " PV"}</span>
       <div class="map-leaderboard-list">
-        ${rows.length ? rows.slice(0, 5).map((row, index) => `
-          <div class="map-leaderboard-row ${String(row.user_id) === String(session?.current_turn_user_id) ? "is-current-turn" : ""}">
-            <strong>${index + 1}. ${escapeHtml(row.display_name)}</strong>
-            <span>${row.score} pts${String(row.user_id) === String(session?.current_turn_user_id) ? " · tour" : ""}</span>
-          </div>
-        `).join("") : `<span class="empty-inline">Aucun score</span>`}
+        ${rows.length ? rows.slice(0, 6).map((row, index) => {
+          const player = players.get(String(row.user_id));
+          const skin = skins.find((item) => item.slug === player?.equipped_skin_slug);
+          const turn = String(row.user_id) === String(session?.current_turn_user_id);
+          return `
+            <div class="map-leaderboard-row ${turn ? "is-current-turn" : ""}">
+              <span class="rank">${index + 1}</span>
+              <img src="${skinImage(skin)}" alt="" />
+              <strong>${escapeHtml(row.display_name)}${row.is_bot ? ' <span class="bot-badge" title="Pilote IA">IA</span>' : ""}</strong>
+              <em title="Score provisoire : ${row.score} pts">${row.victory_points ?? 0}<small>/${target} PV</small></em>
+              <i class="vp-progress" aria-hidden="true"><b style="width:${Math.min(100, Math.round(100 * (row.victory_points || 0) / target))}%"></b></i>
+            </div>
+          `;
+        }).join("") : '<span class="empty-inline">Aucun score</span>'}
       </div>
     </aside>
   `;
@@ -304,26 +302,32 @@ function selectedPanel(node, roads, boardRoutes, progression, cityStates, canAct
   const isCurrent = progression.current_node_id === node.id;
   const stationAvailable = isCurrent && (feature === "station" || node.is_capital);
   const garageAvailable = isCurrent && (feature === "garage" || node.is_capital);
-  const fuelPrice = payload.fuel_price || 38;
+  const fuel = Number(progression.fuel ?? 35);
+  const tankFull = fuel >= 35;
+  const fuelPrice = Math.max(6, Math.round((35 - fuel) * (payload.fuel_price || 38) / 35));
   const repairPrice = payload.repair_price || 26;
+  const needsRepair = Boolean(progression.repairs_needed) || Number(progression.durability ?? 100) < 100;
   return `
     <aside class="node-panel">
-      <div>
-        <span class="eyebrow">${node.country}</span>
-        <h2>${node.city}</h2>
+      <div class="city-card-head">
+        ${landmarkFor(node.id) ? '<img class="city-landmark" src="' + landmarkFor(node.id) + '" alt="" />' : ''}
+        <div>
+          <span class="eyebrow">${displayCountry(node.country)}</span>
+          <h2>${displayCity(node.city)}</h2>
+        </div>
       </div>
       <dl>
         <div><dt>Case</dt><dd>${featureLabel}</dd></div>
-        <div><dt>Meteo</dt><dd>${node.weather}</dd></div>
-        ${road ? `<div><dt>Route</dt><dd>${road.road_type}</dd></div>` : ""}
-        ${road ? `<div><dt>Cout</dt><dd>${road.cost_coins} pieces / ${road.fuel_cost} carburant</dd></div>` : ""}
-        ${road ? `<div><dt>Usure</dt><dd>${ROAD_DURABILITY_COST[road.road_type] || 10} durabilite</dd></div>` : ""}
+        <div><dt>Météo</dt><dd>${WEATHER_LABEL[node.weather] || node.weather}</dd></div>
+        ${road ? `<div><dt>Route</dt><dd>${ROAD_LABEL[road.road_type] || road.road_type}</dd></div>` : ""}
+        ${road ? `<div><dt>Coût</dt><dd>${road.cost_coins} pièces / ${road.fuel_cost} L</dd></div>` : ""}
+        ${road ? `<div><dt>Usure</dt><dd>${ROAD_DURABILITY_COST[road.road_type] || 10} durabilité</dd></div>` : ""}
         ${road ? `<div><dt>Profil</dt><dd>${ROAD_SPEED_LABEL[road.road_type] || "route lente"}</dd></div>` : ""}
       </dl>
       ${stationAvailable || garageAvailable ? `
         <div class="service-actions">
-          ${stationAvailable ? `<button class="ghost-button" data-use-service="station" ${canAct ? "" : "disabled"} type="button">Plein (${fuelPrice})</button>` : ""}
-          ${garageAvailable ? `<button class="ghost-button" data-use-service="garage" ${canAct ? "" : "disabled"} type="button">Reparer (${repairPrice})</button>` : ""}
+          ${stationAvailable ? `<button class="service-button fuel" data-use-service="station" ${canAct && !tankFull ? "" : "disabled"} type="button">Plein <small>${tankFull ? "réservoir plein" : fuelPrice + " pièces"}</small></button>` : ""}
+          ${garageAvailable ? `<button class="service-button repair" data-use-service="garage" ${canAct && needsRepair ? "" : "disabled"} type="button">Réparer <small>${needsRepair ? repairPrice + " pièces" : "en pleine forme"}</small></button>` : ""}
         </div>
       ` : ""}
       ${tasksForNode(node, cityStates, canAct, isCurrent, session, missionsCollapsed)}
@@ -332,119 +336,93 @@ function selectedPanel(node, roads, boardRoutes, progression, cityStates, canAct
 }
 
 
-const LANDSCAPE_SPRITES = [
-  // Pyrenees and Iberia
-  ["mountain", 205, 632, 1.05], ["mountain", 252, 612, 1.18], ["snow-mountain", 302, 620, 1.05],
-  ["field", 174, 708, 1.2], ["field", 270, 742, 1.1], ["oak", 335, 690, .95],
-  // Alps and northern Italy
-  ["snow-mountain", 486, 604, 1.28], ["mountain", 532, 578, 1.42], ["snow-mountain", 580, 590, 1.34],
-  ["mountain", 634, 606, 1.22], ["snow-mountain", 690, 622, 1.08], ["pine", 548, 660, 1.05],
-  ["field", 622, 696, 1], ["field", 672, 744, .92], ["mountain", 684, 790, .86],
-  // Carpathians, Balkans and Greece
-  ["mountain", 742, 640, 1.02], ["pine", 792, 628, 1], ["mountain", 850, 666, 1.1],
-  ["pine", 908, 690, .98], ["field", 808, 742, 1.05], ["field", 892, 780, .96],
-  // France, Benelux and Germany
-  ["field", 300, 546, 1.05], ["oak", 364, 522, .96], ["field", 430, 520, 1.1],
-  ["oak", 530, 486, 1.05], ["field", 620, 506, 1.08], ["oak", 724, 500, 1],
-  ["field", 832, 516, 1.05], ["pine", 870, 454, .98],
-  // British Isles
-  ["oak", 276, 344, .95], ["field", 330, 376, .92], ["oak", 388, 304, .88], ["field", 416, 350, .9],
-  // Scandinavia
-  ["snow-mountain", 694, 160, 1.3], ["snow-mountain", 770, 112, 1.45], ["snow-mountain", 852, 132, 1.32],
-  ["snow-pine", 684, 242, 1.05], ["pine", 742, 230, 1.08], ["snow-pine", 820, 250, 1.08],
-  ["pine", 912, 210, .98], ["snow-pine", 962, 154, .92],
-  // Baltic and central plains
-  ["pine", 922, 350, 1.05], ["field", 980, 450, 1.05], ["oak", 1038, 410, 1.02],
-  ["field", 1088, 510, 1.12], ["field", 1178, 540, 1.04],
-  // Russia, taiga and steppe
-  ["pine", 1110, 354, 1.12], ["pine", 1210, 370, 1.15], ["snow-pine", 1320, 386, 1.08],
-  ["pine", 1426, 438, 1.12], ["snow-pine", 1540, 474, 1.02],
-  ["steppe", 1040, 586, 1.1], ["steppe", 1146, 614, 1.18], ["steppe", 1276, 604, 1.12],
-  ["steppe", 1398, 638, 1.15], ["steppe", 1530, 604, 1.08],
-  // Mediterranean and Black Sea arc
-  ["field", 742, 706, .9], ["oak", 934, 724, .92], ["steppe", 1052, 700, .95], ["field", 1182, 686, .9],
-];
-
-
-function landscapeSprites() {
-  return LANDSCAPE_SPRITES.map(([type, x, y, scale], index) => {
-    const size = {
-      "snow-mountain": 48,
-      mountain: 46,
-      "snow-pine": 34,
-      pine: 32,
-      oak: 30,
-      field: 42,
-      steppe: 42,
-    }[type] || 32;
-    return `<use class="landscape-sprite landscape-${type}" href="#sprite-${type}" x="${x}" y="${y}" width="${Math.round(size * scale)}" height="${Math.round(size * scale)}" data-landscape-index="${index}"></use>`;
-  }).join("");
-}
-
-
-function pixelCoastHighlights() {
-  return `
-    <g class="coast-pixels">
-      <rect class="coast-sand" x="112" y="676" width="20" height="20"></rect>
-      <rect class="coast-sand" x="126" y="738" width="42" height="10"></rect>
-      <rect class="coast-sand" x="214" y="772" width="58" height="10"></rect>
-      <rect class="coast-sand" x="320" y="812" width="40" height="12"></rect>
-      <rect class="coast-sand" x="344" y="612" width="46" height="10"></rect>
-      <rect class="coast-sand" x="472" y="684" width="72" height="10"></rect>
-      <rect class="coast-sand" x="604" y="684" width="46" height="10"></rect>
-      <rect class="coast-sand" x="672" y="824" width="38" height="10"></rect>
-      <rect class="coast-sand" x="706" y="890" width="36" height="10"></rect>
-      <rect class="coast-sand" x="738" y="318" width="70" height="10"></rect>
-      <rect class="coast-sand" x="910" y="286" width="58" height="10"></rect>
-      <rect class="coast-sand" x="934" y="666" width="92" height="10"></rect>
-      <rect class="coast-sand" x="1138" y="708" width="74" height="10"></rect>
-      <rect class="coast-sand" x="1506" y="650" width="60" height="10"></rect>
-      <rect class="coast-foam" x="96" y="710" width="34" height="8"></rect>
-      <rect class="coast-foam" x="188" y="848" width="54" height="8"></rect>
-      <rect class="coast-foam" x="244" y="574" width="48" height="8"></rect>
-      <rect class="coast-foam" x="332" y="408" width="58" height="8"></rect>
-      <rect class="coast-foam" x="418" y="214" width="30" height="8"></rect>
-      <rect class="coast-foam" x="646" y="296" width="62" height="8"></rect>
-      <rect class="coast-foam" x="770" y="64" width="70" height="8"></rect>
-      <rect class="coast-foam" x="942" y="112" width="52" height="8"></rect>
-      <rect class="coast-foam" x="872" y="918" width="42" height="8"></rect>
-      <rect class="coast-foam" x="1010" y="842" width="90" height="8"></rect>
-      <rect class="coast-foam" x="1242" y="610" width="96" height="8"></rect>
-      <rect class="coast-foam" x="1572" y="520" width="54" height="8"></rect>
-    </g>
-  `;
-}
-
-
 function countryPaths(layerClass, includeTitle = false) {
-  return EUROPE_COUNTRY_PATHS.flatMap((country) => (
-    country.paths.map((path, index) => (
-      `<path class="${layerClass} country-${country.id} biome-${country.biome}" d="${path}">${includeTitle ? `<title>${country.name}</title>` : ""}</path>`
+  return EUROPE_BOARD_PATHS.flatMap((country) => (
+    country.paths.map((path) => (
+      '<path class="' + layerClass + ' biome-' + country.biome + '" d="' + path + '">' + (includeTitle ? "<title>" + country.name + "</title>" : "") + "</path>"
     ))
   )).join("");
 }
 
 
-function countryLandmass() {
-  const waterEdges = countryPaths("country-shoreline shore-water");
-  const sandEdges = countryPaths("country-shoreline shore-sand");
-  const lands = countryPaths("country-land", true);
-  return `${waterEdges}${sandEdges}${lands}`;
-}
-
-
 function countryLabels() {
-  return `
-    <g class="country-labels">
-      ${EUROPE_COUNTRY_LABELS.map(([label, x, y, size]) => (
-        `<text class="country-name ${size === "large" ? "country-name-large" : ""}" x="${x}" y="${y}">${label}</text>`
-      )).join("")}
-    </g>
-  `;
+  return '<g class="country-labels">' + EUROPE_BOARD_LABELS.map(([label, x, y, size]) => (
+    '<text class="country-name' + (size === "large" ? " country-name-large" : "") + '" x="' + x + '" y="' + y + '">' + label + "</text>"
+  )).join("") + "</g>";
 }
 
 
-export function MapView(map, progression, skins, selectedNodeId, zoom, cityStates = {}, canAct = true, panX = 0, panY = 0, session = null, missionsCollapsed = false) {
+// Fond de plateau (côtes, relief, décor, noms de pays) : environ 90 % du poids de la carte
+// et identique pendant toute la partie. Il est construit une seule fois puis gardé dans la
+// page (voir mountBoardStatic dans GamePage) au lieu d'être réanalysé à chaque rendu.
+let boardStaticCache = { key: null, html: "" };
+
+export function boardStaticKey(map) {
+  return (map.nodes || []).length + ":" + (map.board_routes || []).length + ":" + (map.width || 0) + "x" + (map.height || 0);
+}
+
+const BASE_TILE_CONTEXT = { layer: "base", reach: new Map(), tripRoutes: new Set(), currentRouteId: null, caseLabels: {} };
+
+export function boardStaticLayer(map, part = "terrain") {
+  const key = boardStaticKey(map);
+  if (boardStaticCache.key !== key) boardStaticCache = { key, html: "", tiles: "" };
+  if (part === "tiles") {
+    // Cases de route nues : la surbrillance est une couche à part, redessinée à chaque tour.
+    if (!boardStaticCache.tiles) {
+      const context = { ...BASE_TILE_CONTEXT, caseLabels: CASE_LABEL };
+      boardStaticCache.tiles = (map.board_routes || []).map((route) => routeTiles(route, context).tiles).join("");
+    }
+    return boardStaticCache.tiles;
+  }
+  if (boardStaticCache.html) return boardStaticCache.html;
+  const terrainTransform = `translate(${map.terrain_offset_x || 0} ${map.terrain_offset_y || 0}) scale(${map.terrain_scale_x || 1} ${map.terrain_scale_y || 1})`;
+  boardStaticCache.html = (
+    '<g class="landmass" transform="' + terrainTransform + '">' +
+      countryPaths("shore-water") + countryPaths("shore-sand") + countryPaths("country-land", true) + countryLabels() +
+      "</g>" +
+      '<g class="board-decor">' + boardDecor(map, EUROPE_BOARD_PATHS) + "</g>"
+  );
+  return boardStaticCache.html;
+}
+
+export const MIN_ZOOM = 0.75;
+export const MAX_ZOOM = 3.2;
+
+// Point suivi par la caméra : la Twingo du joueur (ville ou case de route).
+export function mapFocus(map, progression) {
+  const boardPosition = progression?.board_position || { kind: "city", node_id: progression?.current_node_id };
+  if (boardPosition.kind === "route" && boardPosition.x !== undefined) return boardPosition;
+  return (map.nodes || []).find((node) => node.id === progression?.current_node_id) || null;
+}
+
+// Cadrage de la carte (viewBox) pour un zoom et un décalage donnés. Partagé avec les
+// gestes souris/tactile de GamePage pour bouger la carte sans reconstruire la page.
+export function computeMapView(map, zoom, panX, panY, focusPoint) {
+  const mapWidth = map.width || 980;
+  const mapHeight = map.height || 980;
+  const aspect = typeof window !== "undefined" && window.innerWidth ? window.innerHeight / window.innerWidth : mapHeight / mapWidth;
+  let viewWidth = Math.min(mapWidth, mapWidth / zoom);
+  let viewHeight = viewWidth * aspect;
+  if (viewHeight > mapHeight) {
+    viewHeight = mapHeight / Math.max(1, zoom * 0.85);
+    viewWidth = viewHeight / aspect;
+  }
+  const maxViewX = Math.max(0, mapWidth - viewWidth);
+  const maxViewY = Math.max(0, mapHeight - viewHeight);
+  const portraitShift = aspect > 1.2 ? viewHeight * 0.22 : 0;
+  const x = focusPoint ? Math.max(0, Math.min(maxViewX, focusPoint.x + panX - viewWidth / 2)) : 0;
+  const y = focusPoint ? Math.max(0, Math.min(maxViewY, focusPoint.y + panY - viewHeight / 2 + portraitShift)) : 0;
+  // Décalage effectivement appliqué une fois les bords de carte atteints.
+  const clampedPanX = focusPoint ? x - focusPoint.x + viewWidth / 2 : panX;
+  const clampedPanY = focusPoint ? y - focusPoint.y + viewHeight / 2 - portraitShift : panY;
+  return { x, y, width: viewWidth, height: viewHeight, panX: clampedPanX, panY: clampedPanY };
+}
+
+export function zoomBandFor(zoom) {
+  return zoom < 1.15 ? "zoom-wide" : zoom < 1.85 ? "zoom-mid" : "zoom-close";
+}
+
+export function MapView(map, progression, skins, selectedNodeId, zoom, cityStates = {}, canAct = true, panX = 0, panY = 0, session = null, missionsCollapsed = false, inventory = [], panelsHidden = false) {
   const nodesById = new Map(map.nodes.map((node) => [node.id, node]));
   const current = nodesById.get(progression.current_node_id);
   const boardPosition = progression.board_position || { kind: "city", node_id: progression.current_node_id };
@@ -459,14 +437,53 @@ export function MapView(map, progression, skins, selectedNodeId, zoom, cityState
   }
   const mapWidth = map.width || 980;
   const mapHeight = map.height || 980;
-  const viewWidth = Math.min(mapWidth, Math.round(mapWidth / zoom));
-  const viewHeight = Math.min(mapHeight, Math.round(mapHeight / zoom));
-  const maxViewX = Math.max(0, mapWidth - viewWidth);
-  const maxViewY = Math.max(0, mapHeight - viewHeight);
-  const viewX = focusPoint ? Math.max(0, Math.min(maxViewX, focusPoint.x + panX - viewWidth / 2)) : 0;
-  const viewY = focusPoint ? Math.max(0, Math.min(maxViewY, focusPoint.y + panY - viewHeight / 2)) : 0;
-  const zoomBand = zoom < 1.15 ? "zoom-wide" : zoom < 1.85 ? "zoom-mid" : "zoom-close";
+  const view = computeMapView(map, zoom, panX, panY, focusPoint);
+  const viewX = Math.round(view.x);
+  const viewY = Math.round(view.y);
+  const viewWidth = Math.round(view.width);
+  const viewHeight = Math.round(view.height);
+  const zoomBand = zoomBandFor(zoom);
   const terrainTransform = `translate(${map.terrain_offset_x || 0} ${map.terrain_offset_y || 0}) scale(${map.terrain_scale_x || 1} ${map.terrain_scale_y || 1})`;
+
+  const reach = reachableSteps(map, progression, canAct);
+  const tripRoutes = tripRouteIds(map, inventory, session?.id);
+  const routeArt = (map.board_routes || []).map((route) => routeTiles(route, {
+    layer: "overlay",
+    reach,
+    tripRoutes,
+    currentRouteId: boardPosition.kind === "route" ? boardPosition.route_id : null,
+    caseLabels: CASE_LABEL,
+  }));
+  const reachNodes = new Map();
+  const reachRoutes = new Map();
+  for (const [key, value] of reach) {
+    const routeId = key.slice(0, key.lastIndexOf(":"));
+    const index = Number(key.slice(key.lastIndexOf(":") + 1));
+    const route = (map.board_routes || []).find((item) => item.id === routeId);
+    if (route && (index === 0 || index === route.case_count)) {
+      const nodeId = index === 0 ? route.from_node_id : route.to_node_id;
+      if (!reachNodes.has(nodeId) || reachNodes.get(nodeId) > value.step) reachNodes.set(nodeId, value.step);
+      if (!reachRoutes.has(nodeId) || reachNodes.get(nodeId) === value.step) reachRoutes.set(nodeId, routeId);
+    }
+  }
+  const scale = pinScale(zoom);
+  const offsets = medallionLayout(map.nodes, scale);
+  const pins = [...map.nodes].sort((a, b) => a.y - b.y).map((node) => {
+    const feature = cityStates[node.id]?.feature_type || node.node_type;
+    const current = progression.current_node_id === node.id && boardPosition.kind === "city";
+    const reachable = reachNodes.has(node.id);
+    return cityPin(node, {
+      scale,
+      current,
+      reachable,
+      reachStep: reachNodes.get(node.id) || 0,
+      moveRoute: reachRoutes.get(node.id) || null,
+      offset: offsets.get(node.id),
+      visited: (progression.visited_nodes || []).includes(node.id),
+      showLabel: node.is_capital || current || reachable || zoom >= 1.7,
+      icon: NODE_TYPES[feature] || null,
+    });
+  }).join("");
 
   return `
     <section class="map-workbench">
@@ -474,124 +491,23 @@ export function MapView(map, progression, skins, selectedNodeId, zoom, cityState
         <div class="legend">
           <span><i class="legend-road autoroute"></i>Autoroute</span>
           <span><i class="legend-road nationale"></i>Nationale</span>
-          <span><i class="legend-road departementale"></i>Departementale</span>
+          <span><i class="legend-road departementale"></i>Départementale</span>
         </div>
         <div class="toolbar-buttons">
-          <button class="icon-button" title="Zoom arriere" aria-label="Zoom arriere" data-action="zoom-out" type="button">-</button>
-          <button class="icon-button" title="Centrer" aria-label="Centrer" data-action="zoom-reset" type="button">O</button>
+          <button class="icon-button" title="Zoom arrière" aria-label="Zoom arrière" data-action="zoom-out" type="button">−</button>
+          <button class="icon-button" title="Centrer" aria-label="Centrer" data-action="zoom-reset" type="button">⌖</button>
           <button class="icon-button" title="Zoom avant" aria-label="Zoom avant" data-action="zoom-in" type="button">+</button>
-          <button class="icon-button" title="Ouest" aria-label="Ouest" data-action="pan-west" type="button">&lt;</button>
-          <button class="icon-button" title="Nord" aria-label="Nord" data-action="pan-north" type="button">^</button>
-          <button class="icon-button" title="Sud" aria-label="Sud" data-action="pan-south" type="button">v</button>
-          <button class="icon-button" title="Est" aria-label="Est" data-action="pan-east" type="button">&gt;</button>
+          <button class="icon-button" title="Ouest" aria-label="Ouest" data-action="pan-west" type="button">←</button>
+          <button class="icon-button" title="Nord" aria-label="Nord" data-action="pan-north" type="button">↑</button>
+          <button class="icon-button" title="Sud" aria-label="Sud" data-action="pan-south" type="button">↓</button>
+          <button class="icon-button" title="Est" aria-label="Est" data-action="pan-east" type="button">→</button>
+          <button class="icon-button panel-toggle ${panelsHidden ? "is-active" : ""}" title="${panelsHidden ? "Afficher les panneaux (H)" : "Masquer les panneaux pour voir la carte (H)"}" aria-label="${panelsHidden ? "Afficher les panneaux" : "Masquer les panneaux"}" aria-pressed="${panelsHidden ? "true" : "false"}" data-action="toggle-panels" type="button">${panelsHidden ? '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5C6.5 5 2.7 9.2 1.5 12c1.2 2.8 5 7 10.5 7s9.3-4.2 10.5-7C21.3 9.2 17.5 5 12 5Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z" fill="currentColor"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 4.3 4.3 3 21 19.7 19.7 21l-3.1-3.1A11 11 0 0 1 12 19C6.5 19 2.7 14.8 1.5 12a13 13 0 0 1 4.3-5.3L3 4.3ZM12 5c5.5 0 9.3 4.2 10.5 7a12.6 12.6 0 0 1-3.2 4.4L16 13.1A4 4 0 0 0 10.9 8L8.6 5.7C9.7 5.3 10.8 5 12 5Z" fill="currentColor"/></svg>'}</button>
         </div>
       </div>
       <div class="map-stage">
-        <svg class="europe-map ${zoomBand}" viewBox="${viewX} ${viewY} ${viewWidth} ${viewHeight}" role="img" aria-label="Carte EuroTwingo">
+        <svg class="europe-map board-map ${zoomBand}" preserveAspectRatio="xMidYMid slice" viewBox="${viewX} ${viewY} ${viewWidth} ${viewHeight}" role="img" aria-label="Carte EuroTwingo">
           <defs>
-            <filter id="soft-shadow" x="-20%" y="-20%" width="140%" height="140%">
-              <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#152436" flood-opacity=".18" />
-            </filter>
-            <pattern id="sea-pixel" width="64" height="64" patternUnits="userSpaceOnUse">
-              <rect width="64" height="64" fill="#4f9fbd" />
-              <rect x="0" y="0" width="16" height="16" fill="#76c2d7" opacity=".92" />
-              <rect x="16" y="16" width="16" height="16" fill="#66b7d0" opacity=".74" />
-              <rect x="32" y="32" width="16" height="16" fill="#3f88ad" opacity=".66" />
-              <rect x="48" y="48" width="16" height="16" fill="#317da6" opacity=".55" />
-              <rect x="48" y="8" width="16" height="16" fill="#a7dcea" opacity=".55" />
-            </pattern>
-            <pattern id="sea-lines" width="96" height="96" patternUnits="userSpaceOnUse">
-              <rect x="8" y="18" width="18" height="6" fill="rgba(255,255,255,.18)" />
-              <rect x="28" y="18" width="30" height="6" fill="rgba(255,255,255,.11)" />
-              <rect x="46" y="50" width="22" height="6" fill="rgba(255,255,255,.14)" />
-              <rect x="18" y="78" width="42" height="6" fill="rgba(255,255,255,.12)" />
-            </pattern>
-            <pattern id="sand-pixel" width="32" height="32" patternUnits="userSpaceOnUse">
-              <rect width="32" height="32" fill="#e6c86d" />
-              <rect x="0" y="0" width="16" height="16" fill="#f2da86" />
-              <rect x="16" y="16" width="16" height="16" fill="#cda956" opacity=".9" />
-              <rect x="24" y="0" width="8" height="8" fill="#fff0a8" opacity=".75" />
-            </pattern>
-            <pattern id="land-pixel" width="56" height="56" patternUnits="userSpaceOnUse">
-              <rect width="56" height="56" fill="#7fb35a" />
-              <rect x="0" y="0" width="14" height="14" fill="#a7cb67" />
-              <rect x="14" y="14" width="14" height="14" fill="#95bf5f" />
-              <rect x="28" y="28" width="14" height="14" fill="#639b52" />
-              <rect x="42" y="42" width="14" height="14" fill="#5b8d49" />
-              <rect x="42" y="0" width="14" height="14" fill="#c7ca75" opacity=".85" />
-              <rect x="0" y="42" width="14" height="14" fill="#4f7d43" opacity=".72" />
-            </pattern>
-            <pattern id="forest-pixel" width="42" height="42" patternUnits="userSpaceOnUse">
-              <rect width="42" height="42" fill="#347643" />
-              <rect x="0" y="0" width="14" height="14" fill="#285f38" />
-              <rect x="14" y="14" width="14" height="14" fill="#468a48" />
-              <rect x="28" y="28" width="14" height="14" fill="#6ca65b" opacity=".86" />
-            </pattern>
-            <pattern id="steppe-pixel" width="42" height="42" patternUnits="userSpaceOnUse">
-              <rect width="42" height="42" fill="#b9a85c" />
-              <rect x="0" y="0" width="14" height="14" fill="#d2c46f" />
-              <rect x="14" y="14" width="14" height="14" fill="#c2b163" />
-              <rect x="28" y="28" width="14" height="14" fill="#9c8c4d" opacity=".78" />
-            </pattern>
-            <pattern id="snow-pixel" width="42" height="42" patternUnits="userSpaceOnUse">
-              <rect width="42" height="42" fill="#dbecef" />
-              <rect x="0" y="0" width="14" height="14" fill="#ffffff" />
-              <rect x="14" y="14" width="14" height="14" fill="#e9f6f7" />
-              <rect x="28" y="28" width="14" height="14" fill="#bdd8de" opacity=".82" />
-            </pattern>
-            <pattern id="water-pixel" width="42" height="42" patternUnits="userSpaceOnUse">
-              <rect width="42" height="42" fill="#4f9fbd" />
-              <rect x="0" y="0" width="14" height="14" fill="#7ac7d9" opacity=".75" />
-              <rect x="14" y="14" width="14" height="14" fill="#68b8ce" opacity=".68" />
-              <rect x="28" y="28" width="14" height="14" fill="#347fa6" opacity=".72" />
-            </pattern>
-            <symbol id="sprite-mountain" viewBox="0 0 46 46">
-              <rect class="sprite-shadow" x="8" y="34" width="30" height="6" />
-              <rect class="sprite-rock-dark" x="14" y="26" width="22" height="8" />
-              <rect class="sprite-rock" x="18" y="18" width="16" height="8" />
-              <rect class="sprite-rock-light" x="22" y="10" width="8" height="8" />
-              <rect class="sprite-snow" x="22" y="10" width="8" height="4" />
-            </symbol>
-            <symbol id="sprite-snow-mountain" viewBox="0 0 48 48">
-              <rect class="sprite-shadow" x="8" y="36" width="32" height="6" />
-              <rect class="sprite-rock-dark" x="12" y="28" width="28" height="8" />
-              <rect class="sprite-rock" x="16" y="20" width="20" height="8" />
-              <rect class="sprite-snow" x="20" y="12" width="12" height="8" />
-              <rect class="sprite-snow-bright" x="24" y="8" width="6" height="4" />
-            </symbol>
-            <symbol id="sprite-pine" viewBox="0 0 32 36">
-              <rect class="sprite-trunk" x="14" y="24" width="5" height="8" />
-              <rect class="sprite-pine-dark" x="8" y="18" width="18" height="8" />
-              <rect class="sprite-pine" x="10" y="10" width="14" height="8" />
-              <rect class="sprite-pine-light" x="13" y="4" width="8" height="8" />
-            </symbol>
-            <symbol id="sprite-snow-pine" viewBox="0 0 34 38">
-              <rect class="sprite-trunk" x="15" y="26" width="5" height="8" />
-              <rect class="sprite-pine-dark" x="8" y="20" width="20" height="8" />
-              <rect class="sprite-snow" x="10" y="18" width="16" height="4" />
-              <rect class="sprite-pine" x="11" y="12" width="15" height="8" />
-              <rect class="sprite-snow-bright" x="13" y="10" width="11" height="4" />
-              <rect class="sprite-pine-light" x="14" y="5" width="8" height="7" />
-            </symbol>
-            <symbol id="sprite-oak" viewBox="0 0 30 32">
-              <rect class="sprite-trunk" x="13" y="20" width="5" height="8" />
-              <rect class="sprite-oak-dark" x="7" y="12" width="18" height="10" />
-              <rect class="sprite-oak" x="10" y="6" width="14" height="10" />
-              <rect class="sprite-oak-light" x="15" y="3" width="8" height="7" />
-            </symbol>
-            <symbol id="sprite-field" viewBox="0 0 42 30">
-              <rect class="sprite-field-base" x="2" y="4" width="36" height="22" />
-              <rect class="sprite-field-light" x="6" y="8" width="28" height="4" />
-              <rect class="sprite-field-dark" x="6" y="16" width="28" height="4" />
-              <rect class="sprite-field-edge" x="2" y="4" width="4" height="22" />
-              <rect class="sprite-field-edge" x="34" y="4" width="4" height="22" />
-            </symbol>
-            <symbol id="sprite-steppe" viewBox="0 0 42 28">
-              <rect class="sprite-steppe-base" x="2" y="8" width="36" height="14" />
-              <rect class="sprite-steppe-light" x="6" y="6" width="10" height="4" />
-              <rect class="sprite-steppe-dark" x="18" y="18" width="18" height="4" />
-              <rect class="sprite-steppe-light" x="25" y="10" width="10" height="4" />
-            </symbol>
+            ${boardDefs()}
             <symbol id="icon-fuel" viewBox="0 0 24 24"><path d="M6 3h8v18H5V4c0-.6.4-1 1-1Zm2 4h4V5H8v2Zm7 1 3 3v8c0 1.3 2 1.3 2 0v-5h-2v-3l-3-3Z"/></symbol>
             <symbol id="icon-garage" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-4v-7H7v7H3V10Zm6 11v-5h6v5H9Z"/></symbol>
             <symbol id="icon-task" viewBox="0 0 24 24"><path d="M6 3h12v18H6V3Zm3 4h6v2H9V7Zm0 4h6v2H9v-2Zm0 4h4v2H9v-2Z"/></symbol>
@@ -603,43 +519,43 @@ export function MapView(map, progression, skins, selectedNodeId, zoom, cityState
             <symbol id="icon-city" viewBox="0 0 24 24"><path d="M4 21V7h5v14H4Zm7 0V3h6v18h-6Zm8 0V10h3v11h-3Z"/></symbol>
             <symbol id="icon-capital" viewBox="0 0 24 24"><path d="M12 2 15 8l7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1 3-6Z"/></symbol>
           </defs>
-          <rect class="sea" x="0" y="0" width="${mapWidth}" height="${mapHeight}" rx="0"></rect>
-          <rect class="sea-pattern" x="0" y="0" width="${mapWidth}" height="${mapHeight}" rx="0"></rect>
-          <g class="landmass country-landmass pixel-map-layer" transform="${terrainTransform}">
-            ${countryLandmass()}
-          </g>
-          <g class="terrain-detail landscape-layer" transform="${terrainTransform}">
-            ${pixelCoastHighlights()}
-            ${landscapeSprites()}
-            ${countryLabels()}
-          </g>
-          <g class="terrain-lines" transform="${terrainTransform}">
-            <polyline class="terrain-ridge" points="250,600 310,600 310,580 382,580 382,604 430,604" />
-            <polyline class="terrain-ridge" points="500,620 555,620 555,596 638,596 638,622 705,622" />
-            <polyline class="terrain-ridge" points="630,555 716,555 716,534 808,534 808,560 900,560" />
-            <polyline class="terrain-ridge" points="720,205 780,205 780,150 880,150 880,170 970,170" />
-            <polyline class="terrain-ridge" points="1325,410 1370,410 1370,368 1430,368 1430,430 1490,430" />
-            <polyline class="river" points="570,500 610,500 610,526 650,526 650,546 735,546 735,566 830,566 830,624 875,624 875,666 985,666" />
-            <polyline class="river" points="555,535 520,535 520,505 492,505 492,455 500,455" />
-            <polyline class="river" points="1080,395 1160,395 1160,418 1210,418 1210,455 1270,455" />
-          </g>
-          <g class="water-surfaces" transform="${terrainTransform}">
-            <path class="water baltic-sea" d="M780 296 H866 V314 H924 V368 H862 V386 H790 V366 H735 V390 H718 V334 H735 V315 H780 Z" />
-            <path class="water black-sea" d="M912 660 H1010 V620 H1115 V640 H1172 V708 H1086 V754 H984 V730 H912 Z" />
-            <path class="water caspian-hint" d="M1285 560 H1360 V582 H1405 V625 H1388 V704 H1312 V680 H1260 V640 H1285 Z" />
-          </g>
-          <g class="board-routes">
-            ${(map.board_routes || []).map((route) => boardRoutePath(route, progression, zoom)).join("")}
-          </g>
-          <g class="nodes">
-            ${map.nodes.map((node) => nodeGlyph(node, progression, adjacentIds, cityStates, zoom)).join("")}
-          </g>
-          ${playerMarkers(session, skins, nodesById, map.board_routes || [])}
+          <rect class="sea" x="0" y="0" width="${mapWidth}" height="${mapHeight}"></rect>
+          <g class="board-static-slot" data-static-part="terrain" data-static-key="${boardStaticKey(map)}"></g>
+          <g class="board-trip">${routeArt.map((item) => item.trip).join("")}</g>
+          <g class="board-static-slot board-routes" data-static-part="tiles" data-static-key="${boardStaticKey(map)}"></g>
+          <g class="board-routes board-highlights">${routeArt.map((item) => item.tiles).join("")}</g>
+          <g class="board-pins">${pins}</g>
+          ${playerMarkers(session, skins, nodesById, map.board_routes || [], zoom)}
         </svg>
-        ${mapLeaderboard(session)}
+        ${mapLeaderboard(session, skins)}
         ${selectedPanel(selected, map.roads, map.board_routes || [], progression, cityStates, canAct, session, missionsCollapsed)}
         ${dicePanel(map, progression, nodesById, canAct, session)}
       </div>
     </section>
   `;
+}
+
+
+let backdropCache = { key: null, html: "" };
+
+export function BoardBackdrop(map) {
+  const key = (map.nodes || []).length + ":" + (map.board_routes || []).length;
+  if (backdropCache.key === key) return backdropCache.html;
+  const width = map.width || 2300;
+  const height = map.height || 1400;
+  const terrainTransform = "translate(" + (map.terrain_offset_x || 0) + " " + (map.terrain_offset_y || 0) + ") scale(" + (map.terrain_scale_x || 1) + " " + (map.terrain_scale_y || 1) + ")";
+  const context = { reach: new Map(), tripRoutes: new Set(), currentRouteId: null, caseLabels: CASE_LABEL };
+  const routes = (map.board_routes || []).map((route) => routeTiles(route, context).tiles).join("");
+  const backdropOffsets = medallionLayout(map.nodes || [], 0.95);
+  const pins = [...(map.nodes || [])].sort((a, b) => a.y - b.y).map((node) => cityPin(node, { scale: 0.95, showLabel: node.is_capital, icon: null, offset: backdropOffsets.get(node.id) })).join("");
+  backdropCache = {
+    key,
+    html: '<svg class="europe-map board-map backdrop-map" viewBox="0 0 ' + width + " " + height + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs>' + boardDefs() + "</defs>" +
+      '<rect class="sea" x="0" y="0" width="' + width + '" height="' + height + '"></rect>' +
+      '<g class="landmass" transform="' + terrainTransform + '">' + countryPaths("shore-water") + countryPaths("shore-sand") + countryPaths("country-land") + "</g>" +
+      '<g class="board-decor">' + boardDecor(map, EUROPE_BOARD_PATHS) + "</g>" +
+      '<g class="board-routes">' + routes + "</g>" +
+      '<g class="board-pins">' + pins + "</g></svg>",
+  };
+  return backdropCache.html;
 }
