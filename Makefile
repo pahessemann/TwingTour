@@ -1,7 +1,7 @@
 PYTHON ?= python
 NODE ?= node
 
-.PHONY: help run test check check-js map board skins balance logs clean
+.PHONY: help run test check check-js map board skins balance career logs clean
 
 help:
 	@echo EuroTwingo targets:
@@ -13,6 +13,7 @@ help:
 	@echo   make board     - regenerate the smooth Europe board layer
 	@echo   make skins     - rebuild skin images (needs Pillow and numpy)
 	@echo   make balance   - simulate bot games and write docs/balance-report.md
+	@echo   make career    - calibrate career events and write docs/career-calibration.md
 	@echo   make logs      - print local server logs
 	@echo   make clean     - remove Python caches and local server logs
 
@@ -44,6 +45,9 @@ skins:
 
 balance:
 	"$(PYTHON)" tools/simulate_balance.py --games 42 --seed 7
+
+career:
+	"$(PYTHON)" tools/calibrate_career.py --games 32
 
 logs:
 	@"$(PYTHON)" -c "from pathlib import Path; [print(f'--- {p.name} ---\n{p.read_text(errors=\"replace\")[-4000:]}') for p in map(Path, ['server.out.log', 'server.err.log']) if p.exists()]"

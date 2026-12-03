@@ -2,6 +2,7 @@ import json
 import random
 
 from backend.models.errors import ApiError
+from backend.services.regions import REGIONS, region_nodes
 from backend.services.progression_service import apply_effect, get_progression, serialize_progression, sync_unlocks_and_achievements, update_progression
 
 
@@ -58,10 +59,30 @@ def get_user_inventory(conn, user_id):
     return inventory_cards
 
 
+def start_trajet_visits(conn, session_id, user_id, inventory_ids):
+    """En carrière, un trajet ne compte que les villes atteintes après l'avoir pris.
+
+    On part de la ville où se trouve le pilote (déjà « atteinte »).
+    """
+    if not inventory_ids or not _session_region(conn, session_id):
+        return
+    player = conn.execute(
+        "SELECT position_node_id, board_position_json FROM session_players WHERE session_id = ? AND user_id = ?",
+        (session_id, user_id),
+    ).fetchone()
+    position = json.loads(player["board_position_json"] or "{}") if player else {}
+    start = [player["position_node_id"]] if player and position.get("kind", "city") == "city" else []
+    placeholders = ",".join("?" for _ in inventory_ids)
+    conn.execute(
+        f"UPDATE inventory SET visited_since_json = ? WHERE id IN ({placeholders})",
+        (json.dumps(start), *inventory_ids),
+    )
+
+
 def _inventory_card(conn, inventory_id):
     row = conn.execute(
         """
-        SELECT inventory.id AS inventory_id, inventory.session_id, inventory.status, inventory.quantity, cards.*
+        SELECT inventory.id AS inventory_id, inventory.session_id, inventory.status, inventory.quantity, inventory.visited_since_json, cards.*
         FROM inventory
         JOIN cards ON cards.id = inventory.item_id
         WHERE inventory.id = ? AND inventory.item_type = 'card'
@@ -71,7 +92,9 @@ def _inventory_card(conn, inventory_id):
     if not row:
         return None
     trajet = conn.execute("SELECT * FROM trajets WHERE id = ?", (row["trajet_id"],)).fetchone() if row["trajet_id"] else None
-    return _serialize_card(row, trajet, row["inventory_id"], row["status"])
+    card = _serialize_card(row, trajet, row["inventory_id"], row["status"])
+    card["visited_since"] = json.loads(card.pop("visited_since_json")) if card.get("visited_since_json") else None
+    return card
 
 
 def draw_cards(conn, user_id, count=3):
@@ -188,20 +211,57 @@ def get_starting_trajet_choices(conn, user_id, session_id):
     return [card for card in (_inventory_card(conn, row["inventory_id"]) for row in rows) if card]
 
 
-def _trajet_candidates(conn, kind):
-    return [
-        dict(row)
-        for row in conn.execute(
-            """
-            SELECT cards.id AS card_id, trajets.city_ids_json
-            FROM cards
-            JOIN trajets ON trajets.id = cards.trajet_id
-            WHERE cards.type = 'trajet' AND trajets.kind = ?
-            ORDER BY RANDOM()
-            """,
-            (kind,),
-        ).fetchall()
+def _session_region(conn, session_id):
+    row = conn.execute("SELECT region FROM game_sessions WHERE id = ?", (session_id,)).fetchone() if session_id else None
+    return row["region"] if row else None
+
+
+def _near(conn, rows, region, node_id):
+    """Grandes régions : seulement les trajets qui touchent une ville proche du pilote."""
+    radius = REGIONS.get(region, {}).get("draw_radius")
+    if not radius or not node_id:
+        return rows
+    coords = {row["id"]: (row["x"], row["y"]) for row in conn.execute("SELECT id, x, y FROM map_nodes").fetchall()}
+    if node_id not in coords:
+        return rows
+    ox, oy = coords[node_id]
+
+    def close(row):
+        return any(((coords[city][0] - ox) ** 2 + (coords[city][1] - oy) ** 2) ** 0.5 <= radius for city in json.loads(row["city_ids_json"] or "[]") if city in coords)
+
+    nearby = [row for row in rows if close(row)]
+    return nearby if len(nearby) >= 6 else rows
+
+
+def _player_node(conn, session_id, user_id):
+    row = conn.execute("SELECT position_node_id FROM session_players WHERE session_id = ? AND user_id = ?", (session_id, user_id)).fetchone() if session_id else None
+    return row["position_node_id"] if row else None
+
+
+def _trajet_candidates(conn, kind, session_id=None, near=None):
+    """Trajets tirables : ceux de la région en carrière, le jeu commun sinon."""
+    region = _session_region(conn, session_id)
+    rows = conn.execute(
+        """
+        SELECT cards.id AS card_id, trajets.city_ids_json, trajets.region
+        FROM cards
+        JOIN trajets ON trajets.id = cards.trajet_id
+        WHERE cards.type = 'trajet' AND trajets.kind = ?
+        ORDER BY RANDOM()
+        """,
+        (kind,),
+    ).fetchall()
+    if not region:
+        return [dict(row) for row in rows if not row["region"]]
+    allowed = region_nodes(region)
+    own_deck = REGIONS.get(region, {}).get("own_deck", False)
+    # Trajets de cette région ou du jeu commun, jamais ceux d'une autre région qui la chevauche.
+    candidates = [
+        dict(row) for row in rows
+        if (row["region"] == region or (row["region"] is None and not own_deck))
+        and set(json.loads(row["city_ids_json"] or "[]")) <= allowed
     ]
+    return _near(conn, candidates, region, near)
 
 
 def _city_ids(candidate):
@@ -291,8 +351,8 @@ def setup_initial_trajet_choices(conn, user_id, session_id, spawn_node_id):
     used_ids = _session_used_trajet_card_ids(conn, session_id)
     picked_ids = set()
     chosen_card_ids = []
-    short_candidates = _trajet_candidates(conn, "court")
-    long_candidates = _trajet_candidates(conn, "long")
+    short_candidates = _trajet_candidates(conn, "court", session_id, near=spawn_node_id)
+    long_candidates = _trajet_candidates(conn, "long", session_id, near=spawn_node_id)
 
     spawn_card_id = _pick_trajet(
         short_candidates,
@@ -307,7 +367,7 @@ def setup_initial_trajet_choices(conn, user_id, session_id, spawn_node_id):
             used_ids,
             lambda city_ids: spawn_node_id in city_ids,
         )
-    if not spawn_card_id:
+    if not spawn_card_id and not _session_region(conn, session_id):
         spawn_card_id = _create_spawn_starter_card(conn, spawn_node_id)
         if spawn_card_id:
             picked_ids.add(spawn_card_id)
@@ -373,6 +433,7 @@ def choose_initial_trajets(conn, user_id, session_id, inventory_ids):
         f"UPDATE inventory SET status = 'active' WHERE user_id = ? AND session_id = ? AND id IN ({placeholders})",
         (user_id, session_id, *selected_ids),
     )
+    start_trajet_visits(conn, session_id, user_id, selected_ids)
     conn.execute(
         f"""
         UPDATE inventory
@@ -393,16 +454,7 @@ def choose_initial_trajets(conn, user_id, session_id, inventory_ids):
 
 def _draw_trajets_by_kind(conn, user_id, session_id, kind, count):
     used_ids = _session_used_trajet_card_ids(conn, session_id)
-    rows = conn.execute(
-        """
-        SELECT cards.id AS card_id
-        FROM cards
-        JOIN trajets ON trajets.id = cards.trajet_id
-        WHERE cards.type = 'trajet' AND trajets.kind = ?
-        ORDER BY RANDOM()
-        """,
-        (kind,),
-    ).fetchall()
+    rows = _trajet_candidates(conn, kind, session_id, near=_player_node(conn, session_id, user_id))
     drawn = []
     for row in rows:
         if len(drawn) >= count:
@@ -413,6 +465,7 @@ def _draw_trajets_by_kind(conn, user_id, session_id, kind, count):
             "INSERT INTO inventory (user_id, session_id, item_type, item_id, status) VALUES (?, ?, 'card', ?, 'active')",
             (user_id, session_id, row["card_id"]),
         )
+        start_trajet_visits(conn, session_id, user_id, [cursor.lastrowid])
         card = conn.execute("SELECT * FROM cards WHERE id = ?", (row["card_id"],)).fetchone()
         trajet = conn.execute("SELECT * FROM trajets WHERE id = ?", (card["trajet_id"],)).fetchone()
         drawn.append(_serialize_card(card, trajet, cursor.lastrowid, "active"))

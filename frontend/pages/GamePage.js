@@ -1,5 +1,6 @@
 import { AuthPanel } from "../components/AuthPanel.js";
 import { CardDeck } from "../components/CardDeck.js";
+import { CareerPanel } from "../components/CareerPanel.js";
 import { CardPopup, CarpoolerPopup, EventPopup, StartingTrajetChoice } from "../components/CardPopup.js";
 import { GaragePanel } from "../components/GaragePanel.js";
 import { HUD } from "../components/HUD.js";
@@ -185,7 +186,7 @@ function activeProgression() {
     current_node_id: player.current_node_id,
     visited_nodes: player.visited_nodes,
     fuel: player.fuel,
-    fuel_capacity: 35,
+    fuel_capacity: player.fuel_capacity || 35,
     fuel_reserve: player.fuel_reserve || null,
     coins: player.coins,
     durability: player.durability,
@@ -274,7 +275,7 @@ function confirmLeave() {
 
 
 function LobbyShell(appState) {
-  const safeTab = ["lobby", "skins", "success"].includes(appState.lobbyTab) ? appState.lobbyTab : "lobby";
+  const safeTab = ["lobby", "career", "skins", "success"].includes(appState.lobbyTab) ? appState.lobbyTab : "lobby";
   const equipped = (appState.skins || []).find((skin) => skin.equipped);
   return `
     <main class="lobby-shell lobby-${safeTab}">
@@ -283,6 +284,7 @@ function LobbyShell(appState) {
         <div class="brand-badge"><img src="/assets/cars/twingo-1.webp" alt="" /><span>Euro<b>Twingo</b></span></div>
         <nav class="lobby-tabs" aria-label="Navigation du salon">
           <button class="hud-button ${safeTab === "lobby" ? "is-active" : ""}" data-lobby-tab="lobby" type="button">Salon</button>
+          <button class="hud-button ${safeTab === "career" ? "is-active" : ""}" data-lobby-tab="career" type="button">Carrière</button>
           <button class="hud-button ${safeTab === "skins" ? "is-active" : ""}" data-lobby-tab="skins" type="button">Garage</button>
           <button class="hud-button ${safeTab === "success" ? "is-active" : ""}" data-lobby-tab="success" type="button">Succès</button>
         </nav>
@@ -294,11 +296,21 @@ function LobbyShell(appState) {
       </header>
       <section class="lobby-content">
         ${safeTab === "lobby" ? SessionPanel(appState.sessions, appState.currentSession, appState.spawns) : ""}
+        ${safeTab === "career" ? CareerPanel(appState.career, appState.map, appState.careerSelected, appState.careerBriefing) : ""}
         ${safeTab === "skins" ? GaragePanel(appState.skins, appState.lootboxes, appState.skinTab) : ""}
         ${safeTab === "success" ? ProgressPanel(appState.progression, appState.history, appState.catalog?.achievements || [], appState.skins) : ""}
       </section>
     </main>
   `;
+}
+
+
+async function loadCareer() {
+  try {
+    setState({ career: await api.career() });
+  } catch (error) {
+    pushToast({ title: "Carrière", body: error.message, severity: "warning" });
+  }
 }
 
 
@@ -344,7 +356,7 @@ function startRealtime() {
     }
     realtimeBusy = true;
     try {
-      await refreshGame({ showTurnNotice: true });
+      await refreshGame({ showTurnNotice: true, light: true });
     } catch (error) {
       // Le polling reste silencieux pour eviter de polluer l'interface en cas de micro-coupure.
     } finally {
@@ -366,7 +378,14 @@ function stopRealtime() {
 
 async function refreshGame(options = {}) {
   const previousSession = state.currentSession;
-  const [me, historyPayload, sessionsPayload, spawnsPayload] = await Promise.all([api.me(), api.history(), api.sessions(), api.spawns()]);
+  // Rafraîchissement automatique : l'historique et les capitales de départ ne changent pas
+  // d'une seconde à l'autre, on ne les redemande que lors d'un rafraîchissement complet.
+  const [me, historyPayload, sessionsPayload, spawnsPayload] = await Promise.all([
+    api.me(),
+    options.light && state.history ? { history: state.history } : api.history(),
+    api.sessions(),
+    options.light && state.spawns?.length ? { spawns: state.spawns } : api.spawns(),
+  ]);
   const currentSession = previousSession
     ? sessionsPayload.sessions.find((session) => session.code === previousSession.code) || null
     : firstMemberSession(sessionsPayload.sessions);
@@ -527,6 +546,7 @@ app.addEventListener("click", (event) => {
   const lobbyTab = event.target.closest("[data-lobby-tab]");
   if (lobbyTab) {
     setState({ lobbyTab: lobbyTab.dataset.lobbyTab });
+    if (lobbyTab.dataset.lobbyTab === "career") loadCareer();
     return;
   }
   const skinTab = event.target.closest("[data-skin-tab]");
@@ -556,9 +576,11 @@ app.addEventListener("click", (event) => {
   if (action === "leave-session") {
     if (!confirmLeave()) return;
     safeAction(async () => {
+      const fromCareer = Boolean(state.currentSession.career);
       await api.leaveSession(state.currentSession.code);
       const sessionsPayload = await api.sessions();
-      setState({ currentSession: null, sessions: sessionsPayload.sessions, lobbyTab: "lobby" });
+      setState({ currentSession: null, sessions: sessionsPayload.sessions, lobbyTab: fromCareer ? "career" : "lobby" });
+      if (fromCareer) loadCareer();
     });
     return;
   }
@@ -580,6 +602,31 @@ app.addEventListener("click", (event) => {
   }
   if (action === "close-card-popup") {
     setState({ drawPopup: null });
+    return;
+  }
+  if (action === "open-arcade") {
+    const eventId = event.target.closest("[data-arcade-event]")?.dataset.arcadeEvent || "arcade-s1";
+    const arcade = (state.career?.arcade || []).find((item) => item.id === eventId);
+    if (!arcade || !arcade.unlocked) return;
+    const equipped = (state.skins || []).find((skin) => skin.equipped);
+    import("../components/ArcadeGame.js").then(({ openArcade }) => openArcade({
+      map: state.map,
+      regionNodes: arcade.region_nodes,
+      skin: equipped,
+      playerName: state.user?.display_name || "Toi",
+      rivals: arcade.rivals.map((rival) => rival.name),
+      rivalStarts: arcade.rivals.map((rival) => rival.spawn),
+      start: arcade.start,
+      eventId: arcade.id,
+      modifiers: arcade.modifiers,
+      rule: arcade.rule,
+      // Fin de course : étoiles et argent de carrière enregistrés côté serveur.
+      onFinish: (result) => api.careerArcade(result).then((reward) => { loadCareer(); return reward; }),
+    })).catch((error) => pushToast({ title: "Conduite arcade", body: error.message, severity: "warning" }));
+    return;
+  }
+  if (action === "close-career-briefing") {
+    setState({ careerBriefing: null });
     return;
   }
   if (action === "close-event-popup") {
@@ -783,6 +830,47 @@ app.addEventListener("click", (event) => {
       const result = await api.fuseSkin(fuse.dataset.fuseSkin);
       setState({ progression: result.progression, skins: result.skins, lootboxes: result.lootboxes, skinTab: "owned" });
       pushToast({ title: "Fusion réussie", body: `${result.skin.name} obtenu.`, severity: "success" });
+    });
+    return;
+  }
+
+  const careerUpgrade = event.target.closest("[data-career-upgrade]");
+  if (careerUpgrade) {
+    safeAction(async () => {
+      const career = await api.buyCareerUpgrade(careerUpgrade.dataset.careerUpgrade);
+      setState({ career });
+      pushToast({ title: "Garage", body: "Amélioration installée sur ta Twingo.", severity: "success" });
+    });
+    return;
+  }
+  const careerSelect = event.target.closest("[data-career-select]");
+  if (careerSelect) {
+    setState({ careerSelected: careerSelect.dataset.careerSelect });
+    return;
+  }
+  const careerBriefing = event.target.closest("[data-career-briefing]");
+  if (careerBriefing) {
+    setState({ careerBriefing: careerBriefing.dataset.careerBriefing, careerSelected: careerBriefing.dataset.careerBriefing });
+    return;
+  }
+  const careerStart = event.target.closest("[data-career-start]");
+  if (careerStart) {
+    safeAction(async () => {
+      const session = await api.startCareerEvent(careerStart.dataset.careerStart);
+      const me = await api.me();
+      setState({
+        currentSession: session,
+        careerBriefing: null,
+        inventory: me.inventory,
+        browsingLobby: false,
+        selectedNodeId: session.me.current_node_id,
+        startingChoiceSelection: [],
+        drawPopup: null,
+        mapZoom: 1.6,
+        mapPanX: 0,
+        mapPanY: 0,
+      });
+      pushToast({ title: session.career?.title || "Carrière", body: session.career?.briefing || "", severity: "success" });
     });
     return;
   }

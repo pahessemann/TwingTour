@@ -196,6 +196,26 @@ python3 -m unittest discover -s tests
 - Elles jouent un tour a chaque rafraichissement des joueurs humains (environ toutes les 2,4 s).
 - Facile : choix approximatifs, pas de missions ni de covoiturage. Normal : plus court chemin et gestion des pieces. Expert : choisit ses trajets selon le cout reel, chasse les covoitureurs proches et entretient au plus juste.
 
+## Mode carriere
+
+- Onglet "Carriere" du salon : epreuves solo contre des pilotes IA nommes, sur une region de la carte.
+- Saison 1 "Permis en poche" (France et Benelux) : 5 epreuves a debloquer dans l'ordre, 3 etoiles chacune,
+  sur une carte de la saison : Premiere course, Panne de reveil (8 L au depart), Tour de France (11 villes a visiter),
+  Greve des peages (peages x3) et la Finale contre Titi Turbo.
+- Calibrage des epreuves : python tools/calibrate_career.py --games 32 (ou make career), rapport dans docs/career-calibration.md.
+- En region, routes, trajets, missions, covoitureurs, contrats, depanneuse et IA restent dans la region.
+- En carriere, un trajet ne compte que les villes atteintes apres avoir pris la carte.
+- Argent de carriere (15 par course, +40 victoire, +30 par nouvelle etoile) et garage d ameliorations
+  (reservoir, carrosserie, moteur, tirelire), appliquees au joueur seulement et seulement en carriere.
+- En carriere, la depanneuse fait toujours le plein (le joueur fauche perd quand meme 2 PV).
+- 5 saisons, 21 epreuves, de Lisbonne a Moscou : France-Benelux, Alpes, Grand Nord, Balkans, Europe entiere.
+  Chaque finale offre un skin rare a la premiere victoire (4 Twingo 1, 1 Twingo 4).
+- Rivaux a personnalite (backend/services/rivals.py) : style de conduite propre a chaque rival, actif seulement
+  en carriere, repliques, memoire des duels. Briefing avant le depart et bilan detaille en fin de course.
+- Partout : si une destination n'est accessible que par une route a peage, un joueur fauche peut l'emprunter en payant ce qu'il a.
+- Contenu : backend/services/career_service.py (saisons, epreuves) et backend/services/regions.py (regions).
+- Proposition complete : docs/mode-carriere.md.
+
 ## Equilibrage
 
 `tools/simulate_balance.py` fait jouer des parties completes entre IA et compare plusieurs reglages (`VARIANTS`).
@@ -298,7 +318,8 @@ POST /api/tasks/activate
 POST /api/services/use
 POST /api/carpoolers/accept
 
-GET  /ws/events
+GET  /api/career
+POST /api/career/start
 ```
 
 ## Donnees locales ignorees par Git

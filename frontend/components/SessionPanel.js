@@ -1,5 +1,6 @@
 import { escapeHtml } from "../services/html.js";
 import { displayCity, displayCountry, sameSpot } from "./BoardArt.js";
+import { careerResult } from "./CareerPanel.js";
 import { cityName } from "../services/state.js";
 function taskMarkup(task, enabled, hasActiveMission, currentUserId) {
   const done = Boolean(task.completed_by);
@@ -256,6 +257,7 @@ export function SessionPanel(sessions, currentSession, spawns = [], cityMissions
           <button class="icon-button" title="Quitter la partie" aria-label="Quitter la partie" data-action="leave-session" type="button">X</button>
         </div>
         <div class="victory-screen">
+          ${careerResult(currentSession)}
           <img class="victory-podium" src="/assets/art/podium.webp" alt="" /><strong>Classement</strong>
           <p>La course est terminée. Les malus ont été déduits, voici le classement final.</p>
           <div class="standings">${standings(currentSession)}</div>

@@ -1,5 +1,6 @@
 from backend.controllers.auth_controller import require_user
 from backend.services.bot_service import add_bot, advance_bots_for_user, remove_bot
+from backend.services.career_service import buy_upgrade, career_overview, record_arcade, start_event
 from backend.services.card_service import apply_special_card, complete_trajet_card, discard_trajet_card, draw_cards, get_catalog, get_history, get_user_inventory
 from backend.services.game_service import move
 from backend.services.map_service import get_map
@@ -84,6 +85,26 @@ def sessions(request):
     user = require_user(request)
     advance_bots_for_user(request.conn, user["id"], 1)
     return {"sessions": list_sessions(request.conn, user["id"])}
+
+
+def career(request):
+    user = require_user(request)
+    return career_overview(request.conn, user["id"])
+
+
+def start_career_event(request):
+    user = require_user(request)
+    return start_event(request.conn, user["id"], request.json.get("event_id"))
+
+
+def career_arcade_result(request):
+    user = require_user(request)
+    return record_arcade(request.conn, user["id"], request.json or {})
+
+
+def buy_career_upgrade(request):
+    user = require_user(request)
+    return buy_upgrade(request.conn, user["id"], request.json.get("upgrade_id"))
 
 
 def add_session_bot(request):

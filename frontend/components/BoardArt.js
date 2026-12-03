@@ -461,7 +461,7 @@ export function cityPin(node, state) {
   const label = escapeHtml(displayCity(node.city));
   const landmark = node.is_capital ? landmarkFor(node.id) : null;
   const move = state.moveRoute ? ' data-move-to="' + node.id + '" data-route-id="' + state.moveRoute + '"' : "";
-  const classes = ["pin", node.is_capital ? "is-capital" : "is-town", state.current ? "is-current" : "", state.reachable ? "is-reachable" : "", state.visited ? "is-visited" : "", state.showLabel ? "" : "hide-label"].filter(Boolean).join(" ");
+  const classes = ["pin", node.is_capital ? "is-capital" : "is-town", state.current ? "is-current" : "", state.reachable ? "is-reachable" : "", state.visited ? "is-visited" : "", state.outside ? "is-outside" : "", state.showLabel ? "" : "hide-label"].filter(Boolean).join(" ");
   const labelWidth = Math.max(44, label.length * 8.6 + 20);
   const reachBadge = state.reachStep ? '<g class="pin-step"><circle cx="16" cy="-14" r="10"/><text x="16" y="-10">' + state.reachStep + '</text></g>' : "";
   const featureIcon = state.icon ? '<use class="pin-icon" href="#icon-' + state.icon + '" x="-6.5" y="-6.5" width="13" height="13"/>' : "";

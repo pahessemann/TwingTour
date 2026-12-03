@@ -35,3 +35,7 @@ def register(router):
     router.add("POST", "/api/services/use", game_controller.use_service)
     router.add("POST", "/api/carpoolers/accept", game_controller.accept_session_carpooler)
     router.add("POST", "/api/player-interactions/use", game_controller.interact_with_player)
+    router.add("GET", "/api/career", game_controller.career)
+    router.add("POST", "/api/career/start", game_controller.start_career_event)
+    router.add("POST", "/api/career/upgrade", game_controller.buy_career_upgrade)
+    router.add("POST", "/api/career/arcade", game_controller.career_arcade_result)

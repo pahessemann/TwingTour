@@ -14,6 +14,7 @@ from backend.models.errors import ApiError
 from backend.services.card_service import get_starting_trajet_choices
 from backend.services.map_service import get_board_routes
 from backend.services.seed_service import CAPITAL_NODE_IDS, SKINS
+from backend.services import rivals
 from backend.services import session_service as sessions
 
 
@@ -53,11 +54,11 @@ def _route_by_id(conn, route_id):
 
 def _edge_cost(route, params, coins):
     per_case = route["per_case"]
-    cost = route["case_count"] * ROAD_WEIGHT.get(route["road_type"], 1.2)
-    if int(per_case.get("coins", 0)) * route["case_count"] > coins:
+    cost = route["case_count"] * params.get("road_weight", ROAD_WEIGHT).get(route["road_type"], 1.2)
+    if int(per_case.get("coins", 0)) * route["case_count"] * params.get("toll_multiplier", 1) > coins:
         return cost + 1000
     if params["money_aware"]:
-        toll = int(per_case.get("coins", 0)) * route["case_count"]
+        toll = int(per_case.get("coins", 0)) * route["case_count"] * params.get("toll_multiplier", 1)
         if coins < 60:
             cost += toll / 6
         else:
@@ -87,6 +88,10 @@ def _shortest(conn, start, goals, params, coins, rng, allowed=None):
         if cost > best.get(node, float("inf")):
             continue
         for neighbor, route in adjacency.get(node, []):
+            if params.get("region") and neighbor not in params["region"]:
+                continue
+            if route["road_type"] in params.get("banned_roads", ()):
+                continue
             if allowed is not None and neighbor not in allowed and neighbor not in goals:
                 continue
             edge = _edge_cost(route, params, coins)
@@ -140,7 +145,7 @@ def _give_skin(conn, user_id, rng):
         pass
 
 
-def add_bot(conn, host_user_id, code, level="normal", rng=None):
+def add_bot(conn, host_user_id, code, level="normal", rng=None, name=None, spawn=None):
     rng = rng or random.Random()
     level = normalize_level(level)
     session = sessions.get_session_or_error(conn, host_user_id, code)
@@ -155,12 +160,14 @@ def add_bot(conn, host_user_id, code, level="normal", rng=None):
     if len(players) >= session["max_players"]:
         raise ApiError(400, "La partie est complète.")
     taken = {row["display_name"] for row in players}
-    name = next((item for item in rng.sample(BOT_NAMES, len(BOT_NAMES)) if item not in taken), f"Pilote IA {len(players) + 1}")
+    name = name or next((item for item in rng.sample(BOT_NAMES, len(BOT_NAMES)) if item not in taken), f"Pilote IA {len(players) + 1}")
     bot_id = _bot_user(conn, name)
     _give_skin(conn, bot_id, rng)
     sessions.join_session(conn, bot_id, code)
     used = {row["spawn_node_id"] for row in players}
-    spawn = rng.choice(sorted(set(CAPITAL_NODE_IDS) - used) or sorted(CAPITAL_NODE_IDS))
+    region = sessions._session_region(session)
+    capitals = set(CAPITAL_NODE_IDS) & region if region else set(CAPITAL_NODE_IDS)
+    spawn = spawn or rng.choice(sorted(capitals - used) or sorted(capitals))
     sessions.select_spawn(conn, bot_id, code, spawn)
     conn.execute(
         "UPDATE session_players SET bot_level = ?, is_ready = 1 WHERE session_id = ? AND user_id = ?",
@@ -202,7 +209,7 @@ def _city_state(conn, session_id, node_id):
 def _active_trajets(conn, user_id, session_id):
     rows = conn.execute(
         """
-        SELECT inventory.id AS inventory_id, trajets.city_ids_json, trajets.kind, trajets.distance_hint
+        SELECT inventory.id AS inventory_id, trajets.city_ids_json, trajets.kind, trajets.distance_hint, inventory.visited_since_json
         FROM inventory
         JOIN cards ON cards.id = inventory.item_id
         JOIN trajets ON trajets.id = cards.trajet_id
@@ -211,7 +218,17 @@ def _active_trajets(conn, user_id, session_id):
         """,
         (user_id, session_id),
     ).fetchall()
-    return [{"inventory_id": row["inventory_id"], "cities": json.loads(row["city_ids_json"] or "[]"), "kind": row["kind"], "distance": row["distance_hint"]} for row in rows]
+    return [
+        {
+            "inventory_id": row["inventory_id"],
+            "cities": json.loads(row["city_ids_json"] or "[]"),
+            "kind": row["kind"],
+            "distance": row["distance_hint"],
+            # Carrière : villes atteintes depuis la prise de la carte (None = toute la partie).
+            "reached": set(json.loads(row["visited_since_json"])) if row["visited_since_json"] is not None else None,
+        }
+        for row in rows
+    ]
 
 
 def _stat(stats, key, amount=1):
@@ -273,7 +290,7 @@ def prepare_bots_after_start(conn, code):
 def _complete_ready_trajets(conn, bot_id, session, player, stats):
     visited = set(player["visited_nodes"])
     for trajet in _active_trajets(conn, bot_id, session["id"]):
-        if set(trajet["cities"]) <= visited:
+        if set(trajet["cities"]) <= (trajet["reached"] if trajet["reached"] is not None else visited):
             result = sessions.complete_session_trajet(conn, bot_id, session["code"], trajet["inventory_id"])
             _stat(stats, "trajets_" + ("long" if trajet["kind"] == "long" else "court"))
             _stat(stats, "vp_trajets", int(result.get("victory_points", 0)))
@@ -282,7 +299,9 @@ def _complete_ready_trajets(conn, bot_id, session, player, stats):
 def _service_cities(conn, session_id, kind):
     feature = "station" if kind == "station" else "garage"
     rows = conn.execute("SELECT node_id FROM session_city_states WHERE session_id = ? AND feature_type = ?", (session_id, feature)).fetchall()
-    return {row["node_id"] for row in rows} | set(CAPITAL_NODE_IDS)
+    cities = {row["node_id"] for row in rows} | set(CAPITAL_NODE_IDS)
+    region = sessions._region_of(conn, session_id)
+    return cities & region if region else cities
 
 
 def _use_services(conn, bot_id, session, player, params, stats):
@@ -300,9 +319,10 @@ def _use_services(conn, bot_id, session, player, params, stats):
             _stat(stats, "repairs")
             _stat(stats, "coins_repairs", price)
     player = _player(conn, session["id"], bot_id)
-    if (is_capital or state["feature_type"] == "station") and player["fuel"] < (26 if params.get("reserve_aware") else params["refuel_at"] + 6):
-        price = sessions.refuel_price(payload, player["fuel"])
-        if player["coins"] >= price and player["fuel"] < sessions.FUEL_CAPACITY_LITERS:
+    if (is_capital or state["feature_type"] == "station") and player["fuel"] < (26 if params.get("reserve_aware") else params["refuel_at"] + 6) + params.get("reserve_margin", 0):
+        capacity = int(player.get("fuel_capacity") or sessions.FUEL_CAPACITY_LITERS)
+        price = sessions.refuel_price(payload, player["fuel"], capacity)
+        if player["coins"] >= price and player["fuel"] < capacity:
             sessions.use_city_service(conn, bot_id, session["code"], "station")
             _stat(stats, "refuels")
             _stat(stats, "coins_fuel", price)
@@ -334,7 +354,8 @@ def _goals(conn, bot_id, session, player, params, rng):
         return _garage_cities(conn, session["id"]), "repair"
     if params.get("reserve_aware"):
         # Même règle que l'alerte de réserve affichée aux joueurs.
-        if sessions.fuel_reserve(conn, session["id"], player)["alert"] and player["coins"] >= 6:
+        low = player["fuel"] < params.get("refuel_early", 0)
+        if (low or sessions.fuel_reserve(conn, session["id"], player)["alert"]) and player["coins"] >= 6:
             return _service_cities(conn, session["id"], "station"), "fuel"
     elif player["fuel"] < params["refuel_at"] and player["coins"] >= 44:
         return _service_cities(conn, session["id"], "station"), "fuel"
@@ -347,7 +368,7 @@ def _goals(conn, bot_id, session, player, params, rng):
     visited = set(player["visited_nodes"])
     targets = set()
     for trajet in _active_trajets(conn, bot_id, session["id"]):
-        targets |= set(trajet["cities"]) - visited
+        targets |= set(trajet["cities"]) - (trajet["reached"] if trajet["reached"] is not None else visited)
     if carpool:
         targets.add(carpool["destination_node_id"])
     elif params.get("hunt_carpool") and player["board_position"].get("kind") == "city":
@@ -355,9 +376,13 @@ def _goals(conn, bot_id, session, player, params, rng):
         nearby = _shortest(conn, player["current_node_id"], waiting, params, player["coins"], rng) if waiting else None
         if nearby and nearby[0] <= 9:
             targets.add(nearby[1][-1][1] if nearby[1] else player["current_node_id"])
+    if params.get("objective") == "cities" and params.get("region"):
+        # Course aux villes : toute ville de la région pas encore visitée est un objectif.
+        targets |= set(params["region"]) - visited
     if targets:
         return targets, "trip"
-    return set(CAPITAL_NODE_IDS) - {player["current_node_id"]}, "wander"
+    capitals = set(CAPITAL_NODE_IDS) & params["region"] if params.get("region") else set(CAPITAL_NODE_IDS)
+    return capitals - {player["current_node_id"]}, "wander"
 
 
 def _garage_cities(conn, session_id):
@@ -383,10 +408,12 @@ def _next_move(conn, bot_id, session, player, params, rng):
         best = None
         for end in ends:
             remaining = (route["case_count"] - position["index"]) if end == route["to_node_id"] else position["index"]
+            if params.get("region") and end not in params["region"]:
+                continue
             if allowed is not None and end not in allowed:
                 continue
             found = _shortest(conn, end, goals, params, player["coins"], rng, allowed) if goals else None
-            total = remaining * ROAD_WEIGHT.get(route["road_type"], 1.2) + (found[0] if found else 50)
+            total = remaining * params.get("road_weight", ROAD_WEIGHT).get(route["road_type"], 1.2) + (found[0] if found else 50)
             if best is None or total < best[0]:
                 best = (total, end)
         if best is None:
@@ -394,7 +421,7 @@ def _next_move(conn, bot_id, session, player, params, rng):
         return best[1], route["id"], reason
     found = _shortest(conn, player["current_node_id"], goals - {player["current_node_id"]}, params, player["coins"], rng, allowed)
     if (not found or not found[1]) and reason in ("money", "fuel"):
-        wander = set(CAPITAL_NODE_IDS) - {player["current_node_id"]}
+        wander = (set(CAPITAL_NODE_IDS) & params["region"] if params.get("region") else set(CAPITAL_NODE_IDS)) - {player["current_node_id"]}
         found = _shortest(conn, player["current_node_id"], wander, params, player["coins"], rng)
     if not found or not found[1]:
         return None, None, "repair_trapped" if allowed is not None else reason
@@ -410,12 +437,16 @@ def _next_move(conn, bot_id, session, player, params, rng):
             if safer and safer[1]:
                 route, next_node = safer[1][0]
                 steps = min(int(player["dice_remaining"]), int(route["case_count"]))
-    if int(route["per_case"].get("coins", 0)) * steps > player["coins"]:
+    if int(route["per_case"].get("coins", 0)) * steps * params.get("toll_multiplier", 1) > player["coins"] and next_node in sessions.free_reachable(conn, session, player["current_node_id"]):
         # Péage impayable : on prend la route gratuite qui rapproche le plus de l'objectif.
         _, adjacency = _graph(conn)
         best = None
         for neighbor, free_route in adjacency.get(player["current_node_id"], []):
             if int(free_route["per_case"].get("coins", 0)) > 0:
+                continue
+            if params.get("region") and neighbor not in params["region"]:
+                continue
+            if free_route["road_type"] in params.get("banned_roads", ()):
                 continue
             if allowed is not None and neighbor not in allowed:
                 continue
@@ -424,7 +455,8 @@ def _next_move(conn, bot_id, session, player, params, rng):
             if best is None or total < best[0]:
                 best = (total, neighbor, free_route)
         if best is None:
-            return None, None, "broke"
+            # Aucune route gratuite : le moteur laisse passer en payant ce qu'on a.
+            return next_node, route["id"], reason
         return best[1], best[2]["id"], reason
     return next_node, route["id"], reason
 
@@ -439,7 +471,15 @@ def play_bot_turn(conn, code, rng=None, stats=None):
     seat = conn.execute("SELECT bot_level FROM session_players WHERE session_id = ? AND user_id = ?", (session["id"], bot_id)).fetchone()
     if not seat or not seat["bot_level"]:
         return False
-    params = BOT_LEVELS[normalize_level(seat["bot_level"])]
+    params = dict(BOT_LEVELS[normalize_level(seat["bot_level"])])
+    params["region"] = sessions._session_region(session)
+    params["banned_roads"] = sessions.banned_road_types(session)
+    params["toll_multiplier"] = sessions.toll_multiplier(session)
+    params["objective"] = sessions.session_objective(session)
+    if dict(session).get("career_event"):
+        # Rival de carrière : sa personnalité modifie sa façon de conduire.
+        name = conn.execute("SELECT display_name FROM users WHERE id = ?", (bot_id,)).fetchone()
+        params.update(rivals.driving_params(name["display_name"] if name else None))
     _stat(stats, "turns")
     try:
         _choose_starting(conn, bot_id, session, params, rng)
@@ -455,7 +495,8 @@ def play_bot_turn(conn, code, rng=None, stats=None):
         if session["current_turn_user_id"] != bot_id:
             return True
         active = _active_trajets(conn, bot_id, session["id"])
-        if not active and not _carpool(conn, session["id"], bot_id) and player["board_position"].get("kind") == "city":
+        cities_left = params.get("objective") == "cities" and params.get("region") and set(params["region"]) - set(player["visited_nodes"])
+        if not active and not cities_left and not _carpool(conn, session["id"], bot_id) and player["board_position"].get("kind") == "city":
             sessions.draw_turn_trajets(conn, bot_id, code)
             _stat(stats, "draws")
             return True

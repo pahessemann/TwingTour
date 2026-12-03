@@ -2570,3 +2570,501 @@ img.event-art {
 @media (prefers-reduced-motion: reduce) {
   .encounter-card { animation: none; }
 }
+
+/* Mode carrière */
+.pin.is-outside {
+  opacity: .32;
+  filter: grayscale(.7);
+  pointer-events: none;
+}
+
+.career-panel { display: grid; gap: 16px; align-content: start; }
+
+.career-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+  border-radius: 22px;
+  color: #fff;
+  background: linear-gradient(135deg, #c9543f, #e88b2e);
+}
+
+.career-hero h2, .career-hero p { color: #fff; margin: 4px 0; }
+.career-hero .eyebrow { color: #ffe9a8; }
+
+.career-total { display: grid; justify-items: center; gap: 2px; }
+.career-total strong { font-size: 26px; }
+.career-total span { font-size: 13px; opacity: .9; }
+
+.career-stars { display: inline-flex; gap: 2px; vertical-align: middle; }
+.career-star svg { width: 20px; height: 20px; fill: #e6dcc4; stroke: #b9a77f; stroke-width: 1.2; }
+.career-star.is-earned svg { fill: #ffd23f; stroke: #c98a00; }
+.career-hero .career-star svg { width: 24px; height: 24px; }
+
+.career-season-head h3 { margin: 2px 0; font-size: 24px; }
+.career-season-head p { margin: 0; color: var(--muted); }
+
+.career-events {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.career-event {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 18px;
+  background: #fffdf6;
+  border: 2px solid var(--line);
+}
+
+.career-event.is-locked { opacity: .55; }
+.career-event p { margin: 0; font-size: 14px; }
+
+.career-event-head { display: flex; align-items: center; gap: 10px; }
+.career-event-head > div { display: grid; gap: 2px; }
+.career-event-head strong { font-size: 18px; }
+
+.career-event-number {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: #2e57b8;
+  color: #fff;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.career-objectives { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 3px; font-size: 13px; }
+.career-objectives li::before { content: "○ "; color: var(--muted); }
+.career-objectives li.is-done::before { content: "★ "; color: #c98a00; }
+
+.career-rivals { color: var(--muted); }
+.career-rivals em { font-style: normal; font-size: 12px; }
+
+.career-event-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+.career-event-foot .primary-button { min-height: 42px; padding: 0 16px; }
+.career-next { color: var(--muted); font-size: 14px; margin: 0; }
+
+.career-result {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 12px 18px;
+  margin-bottom: 10px;
+  border-radius: 16px;
+  background: #fff8e1;
+  border: 2px solid #f2cf5c;
+}
+
+.career-result strong { font-size: 20px; }
+.career-result .career-star svg { width: 30px; height: 30px; }
+
+@media (max-width: 640px) {
+  .career-hero { flex-direction: column; align-items: flex-start; }
+  .career-events { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Carte des saisons */
+.career-season-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.career-season-score { display: grid; justify-items: end; gap: 2px; font-size: 13px; color: var(--muted); }
+.career-badge { font-style: normal; font-weight: 700; color: #3f8f2c; }
+
+.career-season-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
+  gap: 14px;
+  margin-top: 10px;
+  align-items: start;
+}
+
+.career-map-card {
+  border-radius: 20px;
+  border: 2px solid var(--line);
+  background: radial-gradient(circle at 40% 40%, #dff3c8, #b9dd9a 70%, #8fc3e6 100%);
+  overflow: hidden;
+}
+
+.season-map { display: block; width: 100%; height: auto; max-height: 520px; }
+.season-road { stroke-width: 7; stroke-linecap: round; opacity: .55; }
+.season-trail { fill: none; stroke: #fff6c8; stroke-width: 7; stroke-dasharray: 2 16; stroke-linecap: round; }
+
+.season-town circle { fill: #fffdf6; stroke: #8d6d45; stroke-width: 3; }
+.season-town text,
+.season-pin-label { font: 700 14px "Fredoka", sans-serif; fill: #3a2c1c; text-anchor: middle; paint-order: stroke; stroke: #fffdf6; stroke-width: 4; }
+
+.season-pin { cursor: pointer; }
+.season-pin-ring { fill: #fffdf6; stroke: #c9543f; stroke-width: 4; }
+.season-pin-fill { fill: #a8dcf2; }
+.season-pin-badge { fill: #2e57b8; stroke: #fff; stroke-width: 3; }
+.season-pin-number { font: 800 12px "Fredoka", sans-serif; fill: #fff; text-anchor: middle; }
+.season-pin-lock { font-size: 15px; text-anchor: middle; }
+.season-pin-stars path { fill: #e6dcc4; stroke: #b9a77f; stroke-width: 1.2; }
+.season-pin-stars path.is-earned { fill: #ffd23f; stroke: #c98a00; }
+
+.season-pin.is-locked { opacity: .6; }
+.season-pin.is-locked image { filter: grayscale(1); }
+.season-pin.is-done .season-pin-ring { stroke: #3f8f2c; }
+.season-pin.is-open .season-pin-ring { animation: season-pulse 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.season-pin.is-selected .season-pin-ring { stroke: #ffd23f; stroke-width: 6; }
+.season-pin:hover .season-pin-ring { stroke-width: 6; }
+
+@keyframes season-pulse { 50% { transform: scale(1.12); } }
+
+.career-rule {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #fff1b8;
+  font-weight: 700;
+}
+
+.career-rivals { display: grid; gap: 4px; font-size: 13px; }
+.career-rivals > span { color: var(--muted); font-weight: 700; }
+.career-rivals ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.career-rivals li { padding: 3px 10px; border-radius: 999px; background: #eef6ff; border: 1px solid #b9d4f2; }
+.career-rivals li em { font-style: normal; color: var(--muted); }
+
+.career-upcoming {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.career-upcoming-card {
+  display: grid;
+  gap: 2px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 2px dashed var(--line);
+  background: rgba(255, 253, 246, .6);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.career-upcoming-card strong { color: var(--ink); font-size: 16px; }
+.career-upcoming-card em { font-style: normal; font-weight: 700; }
+
+@media (max-width: 900px) {
+  .career-season-body { grid-template-columns: minmax(0, 1fr); }
+  .career-season-head { flex-direction: column; align-items: flex-start; }
+  .career-season-score { justify-items: start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .season-pin.is-open .season-pin-ring { animation: none; }
+}
+
+/* Garage de carrière */
+.career-garage { display: grid; gap: 10px; }
+.career-garage-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.career-garage-head h3 { margin: 2px 0; font-size: 22px; }
+.career-garage-head p { margin: 0; color: var(--muted); font-size: 14px; }
+
+.career-wallet {
+  display: grid;
+  justify-items: center;
+  padding: 8px 16px;
+  border-radius: 16px;
+  background: #fff1b8;
+  border: 2px solid #f2cf5c;
+}
+
+.career-wallet strong { font-size: 26px; }
+.career-wallet span { font-size: 12px; color: var(--muted); }
+
+.career-upgrades {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.career-upgrade {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 12px;
+  border-radius: 16px;
+  background: #fffdf6;
+  border: 2px solid var(--line);
+}
+
+.career-upgrade p { margin: 0; font-size: 13px; color: var(--muted); }
+.career-upgrade.is-maxed { border-color: #9fd18a; }
+.career-upgrade-effect { font-size: 13px; font-weight: 700; }
+.career-upgrade .primary-button,
+.career-upgrade .ghost-button { min-height: 40px; font-size: 14px; }
+
+.career-pips { display: flex; gap: 4px; }
+.career-pips i { width: 22px; height: 8px; border-radius: 999px; background: #e6dcc4; }
+.career-pips i.is-on { background: linear-gradient(90deg, #f2b632, #e0782b); }
+
+.career-rewards { margin: 0; font-size: 13px; color: var(--muted); }
+
+@media (max-width: 640px) {
+  .career-garage-head { flex-direction: column; align-items: flex-start; }
+}
+
+
+/* Briefing d'avant-course et bilan de carrière */
+.career-briefing {
+  display: grid;
+  gap: 12px;
+  width: min(620px, calc(100vw - 24px));
+  padding: 20px;
+  border-radius: 22px;
+  background: #fffdf6;
+  border: 3px solid var(--line);
+  box-shadow: 0 18px 40px rgba(40, 30, 10, .28);
+}
+.career-briefing p { margin: 0; font-size: 15px; }
+.career-briefing-head { display: flex; align-items: center; gap: 12px; }
+.career-briefing-head > div { flex: 1; }
+.career-briefing-head h2 { margin: 0; font-size: 24px; }
+.career-briefing-goals, .career-briefing-rivals { display: grid; gap: 6px; }
+.career-briefing-goals > span, .career-briefing-rivals > span { font-weight: 800; color: var(--muted); font-size: 13px; }
+.career-briefing-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.career-briefing-actions .primary-button, .career-briefing-actions .ghost-button { min-height: 44px; padding: 0 18px; }
+
+.rival-card {
+  display: flex;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: #eef6ff;
+  border: 2px solid #b9d4f2;
+}
+.rival-body { display: grid; gap: 4px; min-width: 0; }
+.rival-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.rival-head em { font-style: normal; color: var(--muted); font-size: 13px; }
+.rival-card p { font-size: 13px; }
+.rival-card blockquote { margin: 0; font-style: italic; font-size: 14px; color: #2e3a52; }
+.rival-record { font-size: 12px; color: var(--muted); font-weight: 700; }
+
+.rival-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  background: #ef6b5b;
+  color: #fff;
+  font-weight: 800;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, .15);
+}
+
+.career-result.is-won { background: #f0fbe6; border-color: #8fcf5f; }
+.career-result-rank { font-weight: 800; color: var(--muted); }
+.career-result-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.career-result-stats span { display: grid; justify-items: center; min-width: 74px; padding: 6px 10px; border-radius: 12px; background: #fff; border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.career-result-stats b { font-size: 18px; color: var(--ink, #2b2b2b); }
+.career-result-rivals { display: grid; gap: 8px; width: 100%; max-width: 520px; }
+.rival-reaction { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 14px; background: #fff; border: 1px solid var(--line); text-align: left; }
+.rival-reaction .rival-avatar { width: 34px; height: 34px; font-size: 13px; }
+.rival-reaction.is-beaten .rival-avatar { background: #8a94a6; }
+.rival-reaction strong { font-size: 15px; }
+.rival-reaction em { font-style: normal; color: var(--muted); font-size: 12px; }
+.rival-reaction p { margin: 2px 0 0; font-style: italic; font-size: 13px; }
+.career-result-reward { font-weight: 800; color: #9a6a00; }
+.career-result-unlock { padding: 4px 12px; border-radius: 999px; background: #2e57b8; color: #fff; font-weight: 700; font-size: 13px; }
+
+@media (max-width: 640px) {
+  .career-briefing { padding: 14px; }
+  .career-briefing-head h2 { font-size: 20px; }
+  .rival-avatar { width: 34px; height: 34px; font-size: 13px; }
+  .career-briefing-actions > * { flex: 1; }
+}
+
+
+/* Saisons 2 à 5 : barre des saisons, règles spéciales, récompenses de finale */
+.career-season-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 4px 0 12px; }
+.career-season-tab {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  position: relative;
+  padding: 10px 12px;
+  min-height: 74px;
+  border-radius: 16px;
+  background: #fffdf6;
+  border: 2px solid var(--line);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  overflow: hidden;
+}
+.career-season-tab span { font-size: 12px; font-weight: 800; color: #c9543f; text-transform: none; }
+.career-season-tab strong { font-size: 15px; line-height: 1.15; }
+.career-season-tab em { font-style: normal; font-size: 12px; color: var(--muted); font-weight: 700; }
+.career-season-tab img { position: absolute; right: -6px; bottom: -4px; width: 58px; opacity: .9; pointer-events: none; }
+.career-season-tab.is-active { border-color: #2e57b8; box-shadow: 0 0 0 3px rgba(46, 87, 184, .18); background: #eef6ff; }
+.career-season-tab.is-done { border-color: #8fcf5f; }
+.career-season-tab.is-locked { opacity: .55; cursor: not-allowed; }
+.career-season-tab.is-locked img { filter: grayscale(1); }
+
+.career-modifiers { display: flex; flex-wrap: wrap; gap: 6px; }
+.career-modifiers span { padding: 3px 10px; border-radius: 999px; background: #ffe7d6; border: 1px solid #f3b48c; color: #8a3f17; font-size: 12px; font-weight: 800; }
+
+.career-reward { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 16px; background: linear-gradient(90deg, #fff4c9, #fffdf6); border: 2px solid #f2cf5c; text-align: left; }
+.career-reward img { width: 86px; height: auto; flex-shrink: 0; }
+.career-reward div { display: grid; gap: 1px; }
+.career-reward span { font-size: 12px; font-weight: 800; color: #9a6a00; }
+.career-reward strong { font-size: 16px; }
+.career-reward em { font-style: normal; font-size: 12px; color: var(--muted); }
+.career-reward.is-owned { background: #f0fbe6; border-color: #8fcf5f; }
+.career-reward.is-new { width: 100%; max-width: 520px; }
+
+.season-map.is-big .season-road { stroke-width: 16; }
+.season-map.is-big .season-trail { stroke-width: 14; stroke-dasharray: 4 30; }
+
+@media (max-width: 900px) {
+  .career-season-strip { grid-template-columns: repeat(5, minmax(120px, 1fr)); overflow-x: auto; padding-bottom: 4px; }
+}
+
+
+/* Prototype de conduite arcade */
+.arcade-root { position: fixed; inset: 0; z-index: 9000; background: #3aaecb; overflow: hidden; user-select: none; font-family: "Fredoka", sans-serif; }
+.arcade-canvas { position: absolute; inset: 0; display: block; }
+.arcade-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: 26px; font-weight: 800; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.25); }
+.arcade-hud { position: absolute; inset: 0; pointer-events: none; color: #3a2c1c; }
+.arcade-hud button { pointer-events: auto; font: inherit; }
+.arcade-top { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(170px, 230px); gap: 10px; align-items: start; padding: 12px; }
+.arcade-card, .arcade-job, .arcade-offers { background: rgba(255, 253, 246, .94); border: 2px solid #e6d6ae; border-radius: 16px; box-shadow: 0 6px 16px rgba(30, 40, 20, .2); padding: 10px 12px; }
+.arcade-gauges { display: grid; gap: 6px; }
+.arcade-gauge { display: grid; grid-template-columns: 76px 1fr 48px; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+.arcade-gauge b { text-align: right; }
+.arcade-bar { height: 10px; border-radius: 999px; background: #eadfc4; overflow: hidden; }
+.arcade-bar i { display: block; height: 100%; border-radius: 999px; transition: width .2s; }
+.arcade-stats { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.arcade-job { justify-self: center; display: grid; justify-items: center; gap: 2px; min-width: 240px; }
+.arcade-job span, .arcade-offers > span { font-size: 12px; font-weight: 800; color: #c9543f; }
+.arcade-job strong { font-size: 20px; }
+.arcade-job em { font-style: normal; font-size: 13px; color: #8a6d3b; font-weight: 700; }
+.arcade-offers { justify-self: center; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 560px; width: 100%; }
+.arcade-offers > span { grid-column: 1 / -1; text-align: center; }
+.arcade-offers button { display: grid; justify-items: center; gap: 2px; padding: 8px; border-radius: 12px; border: 2px solid #f2cf5c; background: #fff8e1; cursor: pointer; color: inherit; }
+.arcade-offers button:hover { background: #ffefb3; }
+.arcade-offers kbd { font: 800 12px "Fredoka", sans-serif; padding: 1px 7px; border-radius: 6px; background: #2e57b8; color: #fff; }
+.arcade-offers strong { font-size: 16px; }
+.arcade-offers em { font-style: normal; font-size: 12px; color: #8a6d3b; }
+.arcade-standings { display: grid; gap: 4px; position: relative; padding-right: 44px; }
+.arcade-standings div { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 6px; font-size: 14px; }
+.arcade-standings div.is-you strong { color: #2e57b8; }
+.arcade-standings i { width: 12px; height: 12px; border-radius: 999px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+.arcade-quit { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 10px; border: 2px solid #e6d6ae; background: #fff; cursor: pointer; font-size: 12px !important; }
+.arcade-where { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); padding: 5px 14px; border-radius: 999px; background: rgba(255,253,246,.92); font-weight: 800; font-size: 14px; white-space: nowrap; }
+.arcade-message { position: absolute; left: 50%; top: 34%; transform: translateX(-50%); padding: 10px 18px; border-radius: 16px; background: rgba(46, 87, 184, .92); color: #fff; font-weight: 800; font-size: 18px; text-align: center; max-width: 80vw; }
+.arcade-toasts { position: absolute; left: 12px; bottom: 52px; display: grid; gap: 6px; max-width: 360px; }
+.arcade-toasts div { padding: 6px 10px; border-radius: 12px; background: rgba(255,253,246,.94); border-left: 5px solid; font-size: 13px; font-weight: 700; }
+.arcade-help { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.45); white-space: nowrap; }
+.arcade-center { position: absolute; inset: 0; display: grid; place-items: center; }
+.arcade-center.big { font-size: 96px; font-weight: 800; color: #ffd23f; text-shadow: 0 5px 0 #7a5a00, 0 10px 24px rgba(0,0,0,.3); }
+.arcade-modal { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); display: grid; gap: 10px; padding: 20px; border-radius: 22px; background: #fffdf6; border: 3px solid #e6d6ae; box-shadow: 0 18px 40px rgba(0,0,0,.3); pointer-events: auto; }
+.arcade-modal h2 { margin: 0; font-size: 24px; }
+.arcade-modal p { margin: 0; font-size: 14px; }
+.arcade-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.arcade-actions button { min-height: 44px; padding: 0 18px; }
+.arcade-ranking { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+.arcade-ranking li { font-size: 15px; }
+.arcade-ranking li span { float: right; font-weight: 800; }
+.arcade-ranking li.is-you strong { color: #2e57b8; }
+.arcade-touch { display: none; }
+@media (hover: none), (max-width: 760px) {
+  .arcade-touch { display: block; }
+  .arcade-touch button { position: absolute; bottom: 18px; width: 64px; height: 64px; border-radius: 18px; border: 2px solid #e6d6ae; background: rgba(255,253,246,.85); font-size: 24px !important; touch-action: none; }
+  .arcade-touch [data-key="left"] { left: 16px; }
+  .arcade-touch [data-key="right"] { left: 90px; }
+  .arcade-touch [data-key="down"] { right: 90px; }
+  .arcade-touch [data-key="up"] { right: 16px; }
+  .arcade-help { display: none; }
+  .arcade-where, .arcade-toasts { bottom: 96px; }
+}
+@media (max-width: 900px) {
+  .arcade-top { grid-template-columns: 1fr; }
+  .arcade-job, .arcade-offers { justify-self: stretch; }
+  .arcade-standings { display: none; }
+}
+
+.career-arcade { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; margin-bottom: 12px; border-radius: 18px; background: linear-gradient(90deg, #2e57b8, #3f80e0); color: #fff; }
+.career-arcade strong { font-size: 18px; display: block; color: #fff; }
+.career-arcade span { font-size: 13px; opacity: .9; }
+.career-arcade .primary-button { flex-shrink: 0; min-height: 44px; padding: 0 18px; }
+
+
+/* Arcade : alerte radar et récompenses de carrière */
+.arcade-radar { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); display: grid; justify-items: center; gap: 2px; }
+.arcade-radar b { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 999px; background: #fff; border: 7px solid #d62828; font-size: 24px; color: #1f2937; box-shadow: 0 6px 14px rgba(0,0,0,.25); }
+.arcade-radar span { font-weight: 800; font-size: 13px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+.arcade-radar.is-over b { animation: arcade-blink .35s steps(2) infinite; }
+@keyframes arcade-blink { 50% { background: #ffd23f; } }
+.arcade-reward { display: grid; justify-items: center; gap: 4px; padding: 10px; border-radius: 16px; background: #fff8e1; border: 2px solid #f2cf5c; text-align: center; font-size: 14px; }
+.arcade-reward.is-error { background: #fdecea; border-color: #f3a8a0; }
+.arcade-reward-stars span { font-size: 30px; color: #e6dcc4; text-shadow: 0 1px 0 #b9a77f; }
+.arcade-reward-stars span.is-on { color: #f5b800; }
+.arcade-reward ul { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.arcade-reward li::before { content: "○ "; color: #9a8a6a; }
+.arcade-reward li.is-done::before { content: "★ "; color: #c98a00; }
+.arcade-reward strong { color: #9a6a00; }
+.arcade-reward em { font-style: normal; font-size: 12px; color: #8a6d3b; }
+.career-arcade-record { display: inline-block; margin-top: 4px; padding: 2px 10px; border-radius: 999px; background: rgba(255,255,255,.18); font-weight: 700; font-size: 13px; }
+
+/* Choix des trajets de départ : cartes qui ne débordent plus */
+.start-choice-row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.ticket-card { min-width: 0; padding: 18px 8px 12px; gap: 8px; }
+.ticket-card strong { white-space: normal; overflow-wrap: anywhere; text-align: center; font-size: 15px; line-height: 1.15; max-width: 100%; }
+.ticket-card .trip-ribbon { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 4px; width: 100%; }
+.ticket-card .trip-end { min-width: 0; }
+.ticket-card .trip-end small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; padding: 1px 5px; }
+.ticket-card .trip-strip { display: flex; gap: 2px; padding-top: 14px; }
+.ticket-card .trip-strip i { width: 9px; height: 10px; }
+.ticket-card .medallion { width: 40px; height: 40px; }
+.ticket-card .chip-row { flex-wrap: wrap; justify-content: center; gap: 6px; }
+.ticket-card .chip { padding: 4px 9px; font-size: 13px; }
+@media (max-width: 980px) { .start-choice-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; } }
+@media (max-width: 640px) { .start-choice-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ticket-card .ticket-long { margin-top: 0; }
+
+
+/* Arcade : rush chronométré et carburant visible */
+.arcade-timer { width: 100%; height: 8px; border-radius: 999px; background: #eadfc4; overflow: hidden; margin: 3px 0 1px; }
+.arcade-timer i { display: block; height: 100%; background: #5cb848; border-radius: 999px; transition: width .1s linear; }
+.arcade-job.is-hurry .arcade-timer i { background: #f4a51c; }
+.arcade-job.is-hurry em { color: #c26a00; }
+.arcade-job.is-late { border-color: #e2574c; background: rgba(253, 236, 234, .96); }
+.arcade-job.is-late span, .arcade-job.is-late em { color: #c0392b; }
+.arcade-autonomy { font-size: 12px; font-weight: 700; color: #6b5a3a; }
+.arcade-autonomy.is-low { color: #c0392b; animation: arcade-blink-text .6s steps(2) infinite; }
+@keyframes arcade-blink-text { 50% { opacity: .35; } }
+.arcade-fuel { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; min-width: 320px; max-width: 90vw; padding: 10px 16px; border-radius: 18px; background: rgba(255, 253, 246, .96); border: 3px solid #f2cf5c; box-shadow: 0 8px 20px rgba(0,0,0,.25); text-align: center; }
+.arcade-fuel b { font-size: 17px; }
+.arcade-fuel span { font-size: 13px; font-weight: 700; color: #6b5a3a; }
+.arcade-fuel.is-filling { border-color: #5cb848; }
+.arcade-fuel.is-reserve { border-color: #e2574c; background: rgba(253, 236, 234, .97); animation: arcade-shake .5s ease-in-out infinite; }
+.arcade-fuel.is-reserve b { color: #c0392b; font-size: 20px; }
+@keyframes arcade-shake { 0%, 100% { transform: translateX(-50%); } 25% { transform: translateX(calc(-50% - 3px)); } 75% { transform: translateX(calc(-50% + 3px)); } }
+.arcade-bar.big { width: 100%; height: 14px; }
+.arcade-tow { position: absolute; left: 50%; top: 118px; transform: translateX(-50%); display: grid; justify-items: center; gap: 6px; padding: 18px 28px; border-radius: 22px; background: rgba(40, 20, 10, .88); color: #fff; text-align: center; box-shadow: 0 14px 30px rgba(0,0,0,.35); }
+.arcade-tow b { font-size: 28px; letter-spacing: .02em; color: #ffb703; }
+.arcade-tow span { font-size: 16px; font-weight: 700; }
+.arcade-tow em { font-style: normal; font-size: 14px; color: #ffd9a8; }
+.arcade-radar span { background: rgba(31,41,55,.75); padding: 2px 8px; border-radius: 999px; text-shadow: none; }
+.arcade-radar em { font-style: normal; font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+.arcade-radar.is-ok span { background: #2f9e5b; }
+.arcade-radar.is-near span { background: #f4a51c; }
+.arcade-radar.is-over span { background: #d62828; }
+.career-arcade.is-locked { filter: grayscale(.7); opacity: .7; }
+.career-season .career-arcade { margin: 4px 0 12px; }

@@ -10,6 +10,7 @@ from backend.services.map_service import get_board_route, get_board_routes, get_
 from backend.services.progression_service import get_progression, serialize_progression, sync_unlocks_and_achievements, update_progression
 from backend.services.seed_service import CAPITAL_NODE_IDS
 from backend.services.names import french_city
+from backend.services.regions import region_nodes
 
 
 FEATURE_WEIGHTS = [
@@ -75,8 +76,17 @@ def fuel_station_map(conn, session_id):
             (session_id,),
         ).fetchall()
     } | set(CAPITAL_NODE_IDS)
+    region = _region_of(conn, session_id)
+    if region:
+        stations &= region
+    banned_row = conn.execute("SELECT banned_roads_json FROM game_sessions WHERE id = ?", (session_id,)).fetchone()
+    banned = set(_loads(banned_row["banned_roads_json"], "[]")) if banned_row else set()
     adjacency = {}
     for route in _cached_board_routes(conn):
+        if region and not (route["from_node_id"] in region and route["to_node_id"] in region):
+            continue
+        if route["road_type"] in banned:
+            continue
         liters = int(route["per_case"]["fuel"]) * int(route["case_count"])
         adjacency.setdefault(route["from_node_id"], []).append((route["to_node_id"], liters))
         adjacency.setdefault(route["to_node_id"], []).append((route["from_node_id"], liters))
@@ -126,11 +136,92 @@ def fuel_reserve(conn, session_id, player, station_map=None):
     }
 
 
-def refuel_price(payload, fuel):
-    """Le plein se paie au litre manquant, au tarif de la station (prix affiché = réservoir vide)."""
+def player_capacity(conn, session_id, user_id):
+    """Taille du réservoir du pilote (35 L, plus en carrière avec le réservoir amélioré)."""
+    row = conn.execute("SELECT fuel_capacity FROM session_players WHERE session_id = ? AND user_id = ?", (session_id, user_id)).fetchone()
+    return int(row["fuel_capacity"]) if row and row["fuel_capacity"] else FUEL_CAPACITY_LITERS
+
+
+def refuel_price(payload, fuel, capacity=FUEL_CAPACITY_LITERS):
+    """Le plein se paie au litre manquant, au tarif de la station (prix affiché = réservoir de 35 L vide)."""
     full_price = int((payload or {}).get("fuel_price", 38))
-    missing = max(0, FUEL_CAPACITY_LITERS - int(fuel))
+    missing = max(0, int(capacity) - int(fuel))
     return max(MIN_REFUEL_PRICE, round(missing * full_price / FUEL_CAPACITY_LITERS))
+
+
+def _session_region(session):
+    """Villes autorisées dans cette partie (None = toute l'Europe)."""
+    try:
+        return region_nodes(session["region"])
+    except (IndexError, KeyError):
+        return None
+
+
+def _region_of(conn, session_id):
+    row = conn.execute("SELECT region FROM game_sessions WHERE id = ?", (session_id,)).fetchone()
+    return region_nodes(row["region"]) if row else None
+
+
+def _record_trajet_visit(conn, session_id, user_id, node_id):
+    """Carrière : ajoute la ville atteinte aux trajets actifs suivis depuis leur prise."""
+    rows = conn.execute(
+        """
+        SELECT id, visited_since_json FROM inventory
+        WHERE session_id = ? AND user_id = ? AND item_type = 'card' AND status = 'active' AND visited_since_json IS NOT NULL
+        """,
+        (session_id, user_id),
+    ).fetchall()
+    for row in rows:
+        visited = _loads(row["visited_since_json"], "[]")
+        if node_id not in visited:
+            visited.append(node_id)
+            conn.execute("UPDATE inventory SET visited_since_json = ? WHERE id = ?", (json.dumps(visited), row["id"]))
+
+
+def session_objective(session):
+    """'vp' (points de victoire) ou 'cities' (nombre de villes visitées de la région)."""
+    return dict(session).get("objective") or "vp"
+
+
+def free_reachable(conn, session, node_id):
+    """Villes accessibles depuis node_id sans emprunter de route à péage."""
+    region = _session_region(session)
+    banned = banned_road_types(session)
+    adjacency = {}
+    for route in _cached_board_routes(conn):
+        if region and not (route["from_node_id"] in region and route["to_node_id"] in region):
+            continue
+        if route["road_type"] in banned or int(route["per_case"]["coins"]):
+            continue
+        adjacency.setdefault(route["from_node_id"], set()).add(route["to_node_id"])
+        adjacency.setdefault(route["to_node_id"], set()).add(route["from_node_id"])
+    seen, stack = set(), [node_id]
+    while stack:
+        node = stack.pop()
+        if node not in seen:
+            seen.add(node)
+            stack.extend(adjacency.get(node, ()))
+    return seen
+
+
+def toll_multiplier(session):
+    return max(1, int(dict(session).get("toll_multiplier") or 1))
+
+
+def banned_road_types(session):
+    return set(_loads(dict(session).get("banned_roads_json"), "[]"))
+
+
+def _region_cities_visited(session, visited_nodes):
+    region = _session_region(session)
+    return len(set(visited_nodes) & region) if region else len(set(visited_nodes))
+
+
+def session_victory_target(session):
+    try:
+        return int(session["victory_target"] or VICTORY_TARGET)
+    except (IndexError, KeyError, TypeError):
+        return VICTORY_TARGET
 
 
 def _loads(value, fallback):
@@ -307,10 +398,14 @@ def _generate_tasks(node, rng, neighbor_ids=None, all_nodes=None):
     ]
 
 
-def _seed_city_states(conn, session_id, code):
+def _seed_city_states(conn, session_id, code, region=None):
     nodes = [dict(row) for row in conn.execute("SELECT * FROM map_nodes ORDER BY id").fetchall()]
+    # En région, missions et téléportations ne visent que des villes de la région.
+    task_nodes = [node for node in nodes if not region or node["id"] in region]
     neighbor_map = {node["id"]: set() for node in nodes}
     for road in conn.execute("SELECT from_node_id, to_node_id FROM roads").fetchall():
+        if region and not (road["from_node_id"] in region and road["to_node_id"] in region):
+            continue
         neighbor_map.setdefault(road["from_node_id"], set()).add(road["to_node_id"])
         neighbor_map.setdefault(road["to_node_id"], set()).add(road["from_node_id"])
     rows = []
@@ -323,7 +418,7 @@ def _seed_city_states(conn, session_id, code):
                 node["id"],
                 feature,
                 json.dumps(_feature_payload(feature, rng)),
-                json.dumps(_generate_tasks(node, rng, neighbor_map.get(node["id"]), nodes)),
+                json.dumps(_generate_tasks(node, rng, neighbor_map.get(node["id"]), task_nodes)),
             )
         )
     conn.executemany(
@@ -446,6 +541,28 @@ def get_session_or_error(conn, user_id, code):
     return session
 
 
+def _career_payload(session):
+    event_id = dict(session).get("career_event")
+    if not event_id:
+        return None
+    from backend.services.career_service import EVENTS_BY_ID
+    from backend.services.rivals import profile as rivals_profile
+
+    event = EVENTS_BY_ID.get(event_id) or {}
+    return {
+        "event_id": event_id,
+        "title": event.get("title"),
+        "briefing": event.get("briefing"),
+        "rule": event.get("rule"),
+        "rivals": [
+            {"name": rival["name"], "style": rivals_profile(rival["name"])["style"], "intro": rivals_profile(rival["name"])["lines"].get("intro", "")}
+            for rival in event.get("rivals", [])
+        ],
+        "stars": [star["label"] for star in event.get("stars", [])],
+        "result": _loads(dict(session).get("career_result_json"), "null"),
+    }
+
+
 def serialize_session(conn, session, user_id):
     players = [
         _serialize_player(row)
@@ -512,7 +629,12 @@ def serialize_session(conn, session, user_id):
         "leaderboard": _session_leaderboard(conn, players),
         "contracts": _session_contracts(conn, session["id"]),
         "capital_node_ids": sorted(CAPITAL_NODE_IDS),
-        "victory_target": VICTORY_TARGET,
+        "victory_target": session_victory_target(session),
+        "objective": session_objective(session),
+        "banned_road_types": sorted(banned_road_types(session)),
+        "toll_multiplier": toll_multiplier(session),
+        "region_nodes": sorted(_session_region(session) or []),
+        "career": _career_payload(session),
         "fuel_to_station": station_map,
         "tour_country_target": TOUR_EUROPE_COUNTRY_TARGET,
         "starting_trajet_choices": starting_choices,
@@ -557,17 +679,17 @@ def _session_game_mode(value):
     return "tour_europe" if str(value or "").strip().lower() in ("tour_europe", "tour", "europe") else "classic"
 
 
-def create_session(conn, user_id, name=None, max_players=6, visibility="private", game_mode="classic"):
+def create_session(conn, user_id, name=None, max_players=6, visibility="private", game_mode="classic", region=None, career_event=None, victory_target=None):
     code = _generate_code(conn)
     session_name = (name or f"Partie {code}").strip()[:48]
     session_visibility = _session_visibility(visibility)
     session_mode = _session_game_mode(game_mode)
     cursor = conn.execute(
         """
-        INSERT INTO game_sessions (code, name, visibility, game_mode, status, created_by_user_id, current_turn_user_id, max_players)
-        VALUES (?, ?, ?, ?, 'lobby', ?, ?, ?)
+        INSERT INTO game_sessions (code, name, visibility, game_mode, status, created_by_user_id, current_turn_user_id, max_players, region, career_event, victory_target)
+        VALUES (?, ?, ?, ?, 'lobby', ?, ?, ?, ?, ?, ?)
         """,
-        (code, session_name, session_visibility, session_mode, user_id, user_id, max(2, min(8, int(max_players or 6)))),
+        (code, session_name, session_visibility, session_mode, user_id, user_id, max(2, min(8, int(max_players or 6))), region, career_event, victory_target),
     )
     session_id = cursor.lastrowid
     conn.execute(
@@ -577,7 +699,7 @@ def create_session(conn, user_id, name=None, max_players=6, visibility="private"
         """,
         (session_id, user_id, FUEL_CAPACITY_LITERS),
     )
-    _seed_city_states(conn, session_id, code)
+    _seed_city_states(conn, session_id, code, region_nodes(region))
     return serialize_session(conn, _session_row(conn, code), user_id)
 
 
@@ -624,7 +746,10 @@ def list_sessions(conn, user_id):
         """,
         (user_id,),
     ).fetchall()
-    return [serialize_session(conn, row, user_id) for row in rows]
+    # Les parties terminées ne servent qu'à revoir le classement : on garde les 3 dernières.
+    finished = [row for row in rows if row["status"] == "finished"][3:]
+    hidden = {row["id"] for row in finished}
+    return [serialize_session(conn, row, user_id) for row in rows if row["id"] not in hidden]
 
 
 def selectable_spawns(conn):
@@ -671,12 +796,14 @@ def _seed_carpoolers(conn, session_id):
         row["spawn_node_id"]
         for row in conn.execute("SELECT spawn_node_id FROM session_players WHERE session_id = ?", (session_id,)).fetchall()
     }
-    nodes = [dict(row) for row in conn.execute("SELECT * FROM map_nodes").fetchall()]
+    region = _region_of(conn, session_id)
+    nodes = [dict(row) for row in conn.execute("SELECT * FROM map_nodes").fetchall() if not region or row["id"] in region]
     candidates = [node for node in nodes if node["id"] not in player_spawns]
     rows = []
     for index in range(4):
         start = random.choice(candidates)
         destinations = [node for node in nodes if node["country"] != start["country"] and node["id"] != start["id"]]
+        destinations = destinations or [node for node in nodes if node["id"] != start["id"]]
         destination = random.choice(destinations)
         rows.append(
             (
@@ -830,9 +957,14 @@ def _finalize_session(conn, session):
                 "victory_points": row["victory_points"],
                 "penalty": penalty,
                 "final_score": max(0, base_score - penalty),
+                "cities": _region_cities_visited(session, _loads(row["visited_nodes_json"], "[]")),
             }
         )
-    standings.sort(key=lambda item: item["final_score"], reverse=True)
+    if session_objective(session) == "cities":
+        # Course aux villes : le nombre de villes visitées départage avant le score.
+        standings.sort(key=lambda item: (item["cities"], item["final_score"]), reverse=True)
+    else:
+        standings.sort(key=lambda item: item["final_score"], reverse=True)
     winner_id = standings[0]["user_id"] if standings else session["winner_user_id"]
     conn.execute(
         """
@@ -842,6 +974,10 @@ def _finalize_session(conn, session):
         """,
         (winner_id, json.dumps(standings), session["id"]),
     )
+    if dict(session).get("career_event"):
+        from backend.services.career_service import record_result
+
+        record_result(conn, _session_row(conn, session["code"]), standings)
 
 
 def _advance_turn(conn, session):
@@ -958,7 +1094,7 @@ def _update_session_player(conn, session_id, user_id, progress):
         """,
         (
             progress["current_node_id"],
-            max(0, min(FUEL_CAPACITY_LITERS, int(progress["fuel"]))),
+            max(0, min(int(existing.get("fuel_capacity") or FUEL_CAPACITY_LITERS), int(progress["fuel"]))),
             max(0, int(progress["coins"])),
             max(0, min(MAX_DURABILITY, int(progress.get("durability", MAX_DURABILITY)))),
             max(0, int(progress["repairs_needed"])),
@@ -985,6 +1121,7 @@ def _random_event(conn, road):
 
 
 def _nearest_service_city(conn, session_id, from_node_id, service_type="station"):
+    region = _region_of(conn, session_id)
     origin = get_node(conn, from_node_id)
     if not origin:
         return None
@@ -999,6 +1136,8 @@ def _nearest_service_city(conn, session_id, from_node_id, service_type="station"
     ).fetchall()
     candidates = []
     for row in rows:
+        if region and row["node_id"] not in region:
+            continue
         state = _serialize_city_state(row)
         is_capital_service = row["node_id"] in CAPITAL_NODE_IDS and service_type in ("station", "garage")
         if state["feature_type"] == service_type or is_capital_service:
@@ -1047,13 +1186,17 @@ def _deliver_carpooler_if_needed(conn, session_id, user_id, progress):
 def _maybe_start_closing(conn, session, user_id, progress_or_victory_points):
     if session["status"] != "active":
         return
-    if session["game_mode"] == "tour_europe":
+    if session_objective(session) == "cities":
+        visited_nodes = progress_or_victory_points.get("visited_nodes", []) if isinstance(progress_or_victory_points, dict) else []
+        if _region_cities_visited(session, visited_nodes) < session_victory_target(session):
+            return
+    elif session["game_mode"] == "tour_europe":
         visited_nodes = progress_or_victory_points.get("visited_nodes", []) if isinstance(progress_or_victory_points, dict) else []
         if _visited_country_count(conn, visited_nodes) < TOUR_EUROPE_COUNTRY_TARGET:
             return
     else:
         victory_points = progress_or_victory_points.get("victory_points", 0) if isinstance(progress_or_victory_points, dict) else progress_or_victory_points
-        if victory_points < VICTORY_TARGET:
+        if victory_points < session_victory_target(session):
             return
     conn.execute(
         """
@@ -1092,7 +1235,12 @@ def _maybe_spawn_public_contract(conn, session):
         row["position_node_id"]
         for row in conn.execute("SELECT position_node_id FROM session_players WHERE session_id = ?", (session["id"],)).fetchall()
     }
-    nodes = [dict(row) for row in conn.execute("SELECT * FROM map_nodes ORDER BY id").fetchall() if row["id"] not in occupied]
+    region = _session_region(session)
+    nodes = [
+        dict(row)
+        for row in conn.execute("SELECT * FROM map_nodes ORDER BY id").fetchall()
+        if row["id"] not in occupied and (not region or row["id"] in region)
+    ]
     if not nodes:
         return None
     target = rng.choice(nodes)
@@ -1168,11 +1316,11 @@ def _active_special_rows(conn, session_id, user_id):
     ).fetchall()
 
 
-def _nearest_capital_id(conn, node_id):
+def _nearest_capital_id(conn, node_id, region=None):
     origin = get_node(conn, node_id)
     if not origin:
         return None
-    capitals = [get_node(conn, capital_id) for capital_id in CAPITAL_NODE_IDS]
+    capitals = [get_node(conn, capital_id) for capital_id in CAPITAL_NODE_IDS if not region or capital_id in region]
     capitals = [capital for capital in capitals if capital and capital["id"] != node_id]
     if not capitals:
         return node_id if node_id in CAPITAL_NODE_IDS else None
@@ -1270,7 +1418,7 @@ def _apply_city_feature(conn, session_id, user_id, progress, city_state):
         fuel = int(payload.get("fuel", 0))
         durability = int(payload.get("durability", 0))
         progress["coins"] += coins
-        progress["fuel"] = min(FUEL_CAPACITY_LITERS, progress["fuel"] + fuel)
+        progress["fuel"] = min(player_capacity(conn, session_id, user_id), progress["fuel"] + fuel)
         progress["durability"] = min(MAX_DURABILITY, progress.get("durability", MAX_DURABILITY) + durability)
         messages.append(f"Bonus local: +{coins} pièces, +{fuel} carburant, +{durability} durabilité.")
     elif feature == "weather":
@@ -1383,6 +1531,11 @@ def move_in_session(conn, user_id, code, to_node_id, route_id=None):
         raise ApiError(400, "Lancez le de avant de vous déplacer.")
 
     route, target_node_id, current_index, direction = _route_context(conn, player, to_node_id, route_id)
+    region = _session_region(session)
+    if region and not (route["from_node_id"] in region and route["to_node_id"] in region):
+        raise ApiError(400, "Cette route sort de la région de l'épreuve.")
+    if route["road_type"] in banned_road_types(session):
+        raise ApiError(400, "Ce type de route est interdit pendant cette épreuve.")
     active_row, _, active_task = _active_task_entry(conn, session["id"], user_id)
     if active_task and active_task.get("mission_type") == "deplacement" and player["board_position"].get("kind") == "city":
         if active_row["node_id"] == player["current_node_id"] and target_node_id != active_task.get("target_node_id"):
@@ -1401,11 +1554,12 @@ def move_in_session(conn, user_id, code, to_node_id, route_id=None):
     board_case = route_position(route, new_index)
 
     per_case = route["per_case"]
-    base_fuel_cost = int(per_case["fuel"]) * steps
-    durability_cost = int(per_case["durability"]) * steps
+    # Améliorations de carrière : moteur économe et carrosserie renforcée (100 % hors carrière).
+    base_fuel_cost = max(1, round(int(per_case["fuel"]) * steps * int(player.get("fuel_percent") or 100) / 100))
+    durability_cost = round(int(per_case["durability"]) * steps * int(player.get("wear_percent") or 100) / 100)
     low_durability_penalty = max(0, round(base_fuel_cost * 0.35)) if player["durability"] < LOW_DURABILITY_THRESHOLD else 0
     total_fuel_cost, modifier_messages = _movement_special_modifiers(conn, session["id"], user_id, base_fuel_cost + low_durability_penalty)
-    total_coin_cost = int(per_case["coins"]) * steps
+    total_coin_cost = int(per_case["coins"]) * steps * toll_multiplier(session)
     if player["fuel"] < total_fuel_cost:
         nearest = _nearest_service_city(conn, session["id"], player["current_node_id"], "station")
         if not nearest:
@@ -1422,6 +1576,7 @@ def move_in_session(conn, user_id, code, to_node_id, route_id=None):
         if node_row:
             station_name = french_city(node_row["city"])
         visited = list(player["visited_nodes"])
+        _record_trajet_visit(conn, session["id"], user_id, station_id)
         if station_id not in visited:
             visited.append(station_id)
         progress = {
@@ -1429,7 +1584,8 @@ def move_in_session(conn, user_id, code, to_node_id, route_id=None):
             "visited_nodes": visited,
             "board_position": {"kind": "city", "node_id": station_id},
             "visited_board_cases": player["visited_board_cases"],
-            "fuel": min(FUEL_CAPACITY_LITERS, BROKE_TOW_FUEL_LITERS) if broke else FUEL_CAPACITY_LITERS,
+            # En carrière, pas de spirale : même à crédit, la dépanneuse fait le plein (−2 PV restent dus).
+            "fuel": min(FUEL_CAPACITY_LITERS, BROKE_TOW_FUEL_LITERS) if broke and not dict(session).get("career_event") else int(player.get("fuel_capacity") or FUEL_CAPACITY_LITERS),
             "coins": int(player["coins"]) - paid,
             "durability": player["durability"],
             "repairs_needed": player["repairs_needed"],
@@ -1444,9 +1600,11 @@ def move_in_session(conn, user_id, code, to_node_id, route_id=None):
             "trajet_draws_short": player["trajet_draws_short"],
         }
         _update_session_player(conn, session["id"], user_id, progress)
+        conn.execute("UPDATE session_players SET tow_count = tow_count + 1 WHERE session_id = ? AND user_id = ?", (session["id"], user_id))
         updated_session = finish_turn(conn, user_id, code, "tow", f"Dépanneuse vers {station_name}")
         if broke:
-            tow_message = f"Panne d'essence : dépanneuse vers {station_name}. Sans de quoi payer, appoint de {BROKE_TOW_FUEL_LITERS} L, -{paid} pièces et -{vp_penalty} PV."
+            refill = "plein fait" if dict(session).get("career_event") else f"appoint de {BROKE_TOW_FUEL_LITERS} L"
+            tow_message = f"Panne d'essence : dépanneuse vers {station_name}. Sans de quoi payer, {refill}, -{paid} pièces et -{vp_penalty} PV."
         else:
             tow_message = f"Panne d'essence : dépanneuse vers {station_name}, plein fait, -{paid} pièces."
         return {
@@ -1466,8 +1624,10 @@ def move_in_session(conn, user_id, code, to_node_id, route_id=None):
             "progression": serialize_progression(get_progression(conn, user_id)),
         }
     if player["coins"] < total_coin_cost:
-        if player["board_position"].get("kind") != "route":
+        if player["board_position"].get("kind") != "route" and target_node_id in free_reachable(conn, session, player["current_node_id"]):
             raise ApiError(400, "Pas assez de pièces pour payer cette route.")
+        # Déjà engagé sur l'autoroute, ou destination inaccessible par les routes gratuites :
+        # on paie ce qu'on peut plutôt que de rester bloqué.
         # Déjà engagé sur l'autoroute : on paie ce qu'on peut plutôt que de rester bloqué.
         total_coin_cost = int(player["coins"])
 
@@ -1484,6 +1644,7 @@ def move_in_session(conn, user_id, code, to_node_id, route_id=None):
     if arrived_city:
         progress["current_node_id"] = reached_node_id
         progress["board_position"] = {"kind": "city", "node_id": reached_node_id}
+        _record_trajet_visit(conn, session["id"], user_id, reached_node_id)
         if reached_node_id not in visited:
             visited.append(reached_node_id)
         progress["visited_nodes"] = visited
@@ -1681,6 +1842,7 @@ def complete_task(conn, user_id, code, difficulty):
         progress["board_position"] = {"kind": "city", "node_id": teleport_target_id}
         progress["dice_remaining"] = 0
         progress["turn_roll"] = 0
+        _record_trajet_visit(conn, session["id"], user_id, teleport_target_id)
         if teleport_target_id not in progress["visited_nodes"]:
             progress["visited_nodes"].append(teleport_target_id)
     if task.get("double_die"):
@@ -1767,13 +1929,14 @@ def use_city_service(conn, user_id, code, service_type):
         "trajet_draws_short": player["trajet_draws_short"],
     }
     if service_type == "station":
-        price = refuel_price(payload, progress["fuel"])
-        if progress["fuel"] >= FUEL_CAPACITY_LITERS:
+        capacity = int(player.get("fuel_capacity") or FUEL_CAPACITY_LITERS)
+        price = refuel_price(payload, progress["fuel"], capacity)
+        if progress["fuel"] >= capacity:
             return {"summary": "Le réservoir est déjà plein.", "session": serialize_session(conn, session, user_id)}
         if progress["coins"] < price:
             raise ApiError(400, "Pas assez de pièces pour le plein.")
         progress["coins"] -= price
-        progress["fuel"] = FUEL_CAPACITY_LITERS
+        progress["fuel"] = capacity
         summary = f"Plein effectué pour {price} pièces."
     else:
         price = int(payload.get("repair_price", 26))
@@ -1833,7 +1996,7 @@ def player_interaction(conn, user_id, code, target_user_id, interaction_type):
         if actor_progress["fuel"] < amount:
             raise ApiError(400, "Pas assez d'essence pour partager.")
         actor_progress["fuel"] -= amount
-        target_progress["fuel"] = min(FUEL_CAPACITY_LITERS, target_progress["fuel"] + amount)
+        target_progress["fuel"] = min(int(target.get("fuel_capacity") or FUEL_CAPACITY_LITERS), target_progress["fuel"] + amount)
         summary = f"{actor['display_name']} offre {amount}L d'essence à {target['display_name']}."
     elif interaction_type == "twingo_challenge":
         stake = 10
@@ -1888,7 +2051,7 @@ def apply_session_special_card(conn, user_id, code, inventory_id):
     effect = json.loads(row["effect_json"] or "{}")
     if effect.get("requires_capital_fine"):
         fine = int(effect["requires_capital_fine"])
-        target_capital_id = player["current_node_id"] if player["current_node_id"] in CAPITAL_NODE_IDS else _nearest_capital_id(conn, player["current_node_id"])
+        target_capital_id = player["current_node_id"] if player["current_node_id"] in CAPITAL_NODE_IDS else _nearest_capital_id(conn, player["current_node_id"], _session_region(session))
         if player["board_position"].get("kind") != "city" or player["current_node_id"] != target_capital_id:
             raise ApiError(409, f"Amende à régler dans la capitale la plus proche: {target_capital_id}.")
         if player["coins"] < fine:
@@ -2074,7 +2237,8 @@ def complete_session_trajet(conn, user_id, code, inventory_id):
     row = conn.execute(
         """
         SELECT inventory.id AS inventory_id, inventory.status, cards.name, cards.type, cards.trajet_id,
-               trajets.city_ids_json, trajets.title, trajets.distance_hint, trajets.reward_xp, trajets.reward_coins
+               trajets.city_ids_json, trajets.title, trajets.distance_hint, trajets.reward_xp, trajets.reward_coins,
+               inventory.visited_since_json
         FROM inventory
         JOIN cards ON cards.id = inventory.item_id
         JOIN trajets ON trajets.id = cards.trajet_id
@@ -2092,7 +2256,8 @@ def complete_session_trajet(conn, user_id, code, inventory_id):
         raise ApiError(400, "Cette carte Trajet n'est plus active.")
 
     required = set(json.loads(row["city_ids_json"] or "[]"))
-    missing = sorted(required - set(before["visited_nodes"]))
+    reached = _loads(row["visited_since_json"], "[]") if row["visited_since_json"] is not None else before["visited_nodes"]
+    missing = sorted(required - set(reached))
     if missing:
         raise ApiError(400, "Trajet incomplet.", {"missing_city_ids": missing})
 

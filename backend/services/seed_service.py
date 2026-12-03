@@ -1,4 +1,8 @@
+import heapq
 import json
+
+from backend.services.names import french_city
+from backend.services.regions import REGIONS
 
 
 FUEL_CAPACITY_LITERS = 35
@@ -657,6 +661,8 @@ def seed_database(conn):
         )
         conn.execute("UPDATE cards SET description = ? WHERE trajet_id = ? AND type = 'trajet'", (trajet["description"], trajet_id))
 
+    _seed_region_trajets(conn)
+
     special_slugs = [card[0] for card in SPECIAL_CARDS]
     placeholders = ",".join("?" for _ in special_slugs)
     old_special_ids = [
@@ -721,3 +727,79 @@ def seed_database(conn):
         """,
         ACHIEVEMENTS,
     )
+
+
+
+def _region_distances(region_nodes):
+    """Distance routière (km) entre toutes les villes d'une région, sans en sortir."""
+    adjacency = {}
+    for a, b, _road_type, km, *_ in ROADS:
+        if a in region_nodes and b in region_nodes:
+            adjacency.setdefault(a, []).append((b, km))
+            adjacency.setdefault(b, []).append((a, km))
+    distances = {}
+    for start in region_nodes:
+        best = {start: (0, 0)}
+        heap = [(0, 0, start)]
+        while heap:
+            km, hops, node = heapq.heappop(heap)
+            if (km, hops) > best[node]:
+                continue
+            for neighbor, step in adjacency.get(node, []):
+                candidate = (km + step, hops + 1)
+                if neighbor not in best or candidate < best[neighbor]:
+                    best[neighbor] = candidate
+                    heapq.heappush(heap, (km + step, hops + 1, neighbor))
+        distances[start] = best
+    return distances
+
+
+def _seed_region_trajets(conn):
+    """Trajets réservés aux parties de carrière : toutes les paires de villes d'une région.
+
+    Courts jusqu'à 650 km, longs au-delà. Ils ne sont jamais tirés en partie classique.
+    """
+    names = {node[0]: node[1] for node in MAP_NODES}
+    for region_id, region in REGIONS.items():
+        nodes = list(region["nodes"])
+        max_hops = region.get("max_hops")
+        max_km = region.get("max_km")
+        distances = _region_distances(set(nodes))
+        wanted = set()
+        for index, a in enumerate(nodes):
+            for b in nodes[index + 1:]:
+                if b not in distances[a]:
+                    continue
+                km, hops = distances[a][b]
+                if (max_hops and hops > max_hops) or (max_km and km > max_km):
+                    continue
+                kind = "long" if km > 650 else "court"
+                title = french_city(names[a]) + " -> " + french_city(names[b])
+                slug = "trajet-region-" + region_id + "-" + a.lower() + "-" + b.lower()
+                wanted.add(slug)
+                description = "Trajet de carrière en " + region["label"] + "."
+                row = conn.execute("SELECT trajet_id FROM cards WHERE slug = ?", (slug,)).fetchone()
+                if row:
+                    conn.execute(
+                        "UPDATE trajets SET title = ?, kind = ?, city_ids_json = ?, distance_hint = ?, region = ? WHERE id = ?",
+                        (title, kind, json.dumps([a, b]), km, region_id, row["trajet_id"]),
+                    )
+                    continue
+                cursor = conn.execute(
+                    """
+                    INSERT INTO trajets (title, kind, city_ids_json, distance_hint, reward_xp, reward_coins, description, region)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (title, kind, json.dumps([a, b]), km, max(45, min(160, round(km / 5))), max(22, min(80, round(km / 12))), description, region_id),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO cards (slug, type, name, rarity, description, effect_json, trajet_id)
+                    VALUES (?, 'trajet', ?, ?, ?, ?, ?)
+                    """,
+                    (slug, title, "Long" if kind == "long" else "Court", description, json.dumps({"required_cities": [a, b]}), cursor.lastrowid),
+                )
+        # Trajets générés par une version précédente des règles : retirés du tirage.
+        for row in conn.execute("SELECT slug, trajet_id FROM cards WHERE slug LIKE ?", ("trajet-region-" + region_id + "-%",)).fetchall():
+            if row["slug"] not in wanted:
+                conn.execute("UPDATE trajets SET region = ? WHERE id = ?", ("retire-" + region_id, row["trajet_id"]))

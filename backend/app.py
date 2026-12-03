@@ -1,3 +1,5 @@
+import gzip
+import hashlib
 import json
 import mimetypes
 import os
@@ -11,7 +13,6 @@ from backend.database.db import Database
 from backend.models.errors import ApiError
 from backend.services.rate_limit import RateLimiter
 from backend.routes import auth_routes, game_routes
-from backend.routes.realtime_routes import handle_websocket
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,9 +68,6 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
-        if parsed.path == "/ws/events":
-            handle_websocket(self)
-            return
         if parsed.path.startswith("/api/"):
             self._handle_api("GET")
             return
@@ -106,20 +104,44 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
                     path=parsed.path,
                 )
                 payload = self.router.dispatch(method, parsed.path, request)
-            self._send_json(200, {"ok": True, "data": payload})
+            self._send_json(200, {"ok": True, "data": payload}, cacheable=(method == "GET"))
         except ApiError as exc:
             self._send_json(exc.status_code, {"ok": False, "error": exc.message, "details": exc.details})
         except Exception:
             traceback.print_exc()
             self._send_json(500, {"ok": False, "error": "Erreur serveur."})
 
-    def _send_json(self, status, payload):
-        body = json.dumps(payload).encode("utf-8")
+    def _accepts_gzip(self):
+        return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+
+    def _send_body(self, status, body, content_type, extra_headers=()):
+        compressible = content_type.startswith(("application/json", "text/", "application/javascript", "image/svg+xml"))
+        if compressible and len(body) > 1024 and self._accepts_gzip():
+            body = gzip.compress(body, compresslevel=6)
+            extra_headers = (*extra_headers, ("Content-Encoding", "gzip"), ("Vary", "Accept-Encoding"))
         self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        for name, value in extra_headers:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_json(self, status, payload, cacheable=False):
+        body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        headers = ()
+        if cacheable:
+            # Le rafraîchissement automatique redemande souvent les mêmes données :
+            # si rien n'a changé, on répond 304 sans renvoyer le contenu.
+            etag = '"' + hashlib.sha1(body).hexdigest()[:20] + '"'
+            headers = (("ETag", etag), ("Cache-Control", "private, no-cache"))
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                for name, value in headers:
+                    self.send_header(name, value)
+                self.end_headers()
+                return
+        self._send_body(status, body, "application/json; charset=utf-8", headers)
 
     def _serve_frontend(self, request_path):
         if request_path in ("", "/"):
@@ -154,13 +176,9 @@ class EuroTwingoHandler(SimpleHTTPRequestHandler):
                 return
             content = resolved.read_bytes()
             content_type = mimetypes.guess_type(str(resolved))[0] or "application/octet-stream"
-            self.send_response(200)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(content)))
-            self.send_header("ETag", etag)
-            self.send_header("Cache-Control", cache_control)
-            self.end_headers()
-            self.wfile.write(content)
+            if content_type.startswith("text/") or content_type in ("application/javascript", "image/svg+xml"):
+                content_type += "; charset=utf-8"
+            self._send_body(200, content, content_type, (("ETag", etag), ("Cache-Control", cache_control)))
         except ApiError as exc:
             self._send_json(exc.status_code, {"ok": False, "error": exc.message})
 

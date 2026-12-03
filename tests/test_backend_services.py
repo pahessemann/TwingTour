@@ -7,6 +7,8 @@ from pathlib import Path
 from backend.database.db import Database
 from backend.models.errors import ApiError
 from backend.services.auth_service import decode_token, login, register
+from backend.services.career_service import career_overview, start_event
+from backend.services.regions import region_nodes
 from backend.services.bot_service import add_bot, advance_bots_for_user, play_bot_turn, remove_bot
 from backend.services.card_service import get_starting_trajet_choices
 from backend.services.map_service import get_board_routes
@@ -803,6 +805,290 @@ class BotAndBalanceTests(unittest.TestCase):
         self.assertEqual(len(game["players"]), 2)
         self.assertGreaterEqual(game["rounds"], 12)
         self.assertTrue(all(player["stats"].get("turns", 0) > 0 for player in game["players"]))
+
+
+class CareerTests(unittest.TestCase):
+    def setUp(self):
+        tmp_root = Path(__file__).resolve().parent / ".tmp"
+        tmp_root.mkdir(exist_ok=True)
+        self.db_path = tmp_root / f"test-{uuid.uuid4().hex}.sqlite"
+        self.db = Database(self.db_path)
+        self.db.init()
+        random.seed(11)
+
+    def tearDown(self):
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            path = Path(f"{self.db_path}{suffix}")
+            if path.exists():
+                path.unlink()
+
+    def start(self, conn):
+        user = register(conn, f"carriere-{uuid.uuid4().hex[:6]}@example.com", "password123", "Pilote")["user"]
+        return user, start_event(conn, user["id"], "s1-premiere-course", random.Random(3))
+
+    def test_first_event_starts_in_the_region_with_named_rivals(self):
+        with self.db.session() as conn:
+            user, session = self.start(conn)
+            region = region_nodes("france-benelux")
+            self.assertEqual(session["victory_target"], 50)
+            self.assertEqual(sorted(session["region_nodes"]), sorted(region))
+            names = sorted(player["display_name"] for player in session["players"] if player["is_bot"])
+            self.assertEqual(names, ["Jojo Diesel", "Mamie Rallye"])
+            for card in session["starting_trajet_choices"]:
+                self.assertTrue(set(card["trajet"]["city_ids"]) <= region)
+
+    def test_moves_outside_the_region_are_refused(self):
+        with self.db.session() as conn:
+            user, session = self.start(conn)
+            choose_starting_trajets(conn, user["id"], session["code"], [card["inventory_id"] for card in session["starting_trajet_choices"][:3]])
+            conn.execute(
+                "UPDATE session_players SET dice_remaining = 6, turn_roll = 6 WHERE session_id = ? AND user_id = ?",
+                (session["id"], user["id"]),
+            )
+            with self.assertRaises(ApiError):
+                move_in_session(conn, user["id"], session["code"], "LON", None)
+
+    def test_career_trajet_needs_cities_reached_after_taking_it(self):
+        with self.db.session() as conn:
+            user, session = self.start(conn)
+            choose_starting_trajets(conn, user["id"], session["code"], [card["inventory_id"] for card in session["starting_trajet_choices"][:3]])
+            card = next(card for card in get_user_inventory(conn, user["id"]) if card.get("session_id") == session["id"] and card["status"] == "active")
+            conn.execute(
+                "UPDATE session_players SET visited_nodes_json = ? WHERE session_id = ? AND user_id = ?",
+                (json.dumps(card["trajet"]["city_ids"]), session["id"], user["id"]),
+            )
+            with self.assertRaises(ApiError):
+                complete_session_trajet(conn, user["id"], session["code"], card["inventory_id"])
+
+    def unlock_all(self, conn, user_id):
+        from backend.services.career_service import EVENTS
+
+        for event in EVENTS:
+            conn.execute("INSERT OR IGNORE INTO career_progress (user_id, event_id, best_stars, plays) VALUES (?, ?, 1, 1)", (user_id, event["id"]))
+
+    def test_events_unlock_in_order(self):
+        with self.db.session() as conn:
+            user = register(conn, "ordre@example.com", "password123", "Pilote")["user"]
+            events = career_overview(conn, user["id"])["seasons"][0]["events"]
+            self.assertEqual(len(events), 5)
+            self.assertEqual([event["unlocked"] for event in events], [True, False, False, False, False])
+            with self.assertRaises(ApiError):
+                start_event(conn, user["id"], "s1-panne-de-reveil")
+
+    def test_special_rules_are_applied(self):
+        with self.db.session() as conn:
+            user = register(conn, "regles@example.com", "password123", "Pilote")["user"]
+            self.unlock_all(conn, user["id"])
+            late = start_event(conn, user["id"], "s1-panne-de-reveil", random.Random(1))
+            self.assertTrue(all(player["fuel"] == 8 and player["coins"] == 80 for player in late["players"]))
+            self.assertEqual(late["me"]["current_node_id"], "BOR")
+            strike = start_event(conn, user["id"], "s1-greve-des-peages", random.Random(2))
+            self.assertEqual(strike["toll_multiplier"], 3)
+            choose_starting_trajets(conn, user["id"], strike["code"], [card["inventory_id"] for card in strike["starting_trajet_choices"][:3]])
+            conn.execute(
+                "UPDATE session_players SET dice_remaining = 2, turn_roll = 2, coins = 100 WHERE session_id = ? AND user_id = ?",
+                (strike["id"], user["id"]),
+            )
+            route = next(item for item in get_board_routes(conn) if {item["from_node_id"], item["to_node_id"]} == {"LIL", "PAR"})
+            move_in_session(conn, user["id"], strike["code"], "PAR", route["id"])
+            coins = conn.execute("SELECT coins FROM session_players WHERE session_id = ? AND user_id = ?", (strike["id"], user["id"])).fetchone()["coins"]
+            self.assertLessEqual(coins, 100 - 2 * int(route["per_case"]["coins"]) * 3 + 30)
+
+    def test_city_race_closes_when_enough_cities_are_visited(self):
+        with self.db.session() as conn:
+            user = register(conn, "villes@example.com", "password123", "Pilote")["user"]
+            self.unlock_all(conn, user["id"])
+            race = start_event(conn, user["id"], "s1-tour-de-france", random.Random(4))
+            self.assertEqual((race["objective"], race["victory_target"]), ("cities", 11))
+            from backend.services.session_service import _maybe_start_closing, _session_row
+
+            session = _session_row(conn, race["code"])
+            _maybe_start_closing(conn, session, user["id"], {"visited_nodes": ["PAR", "LIL", "BRU"]})
+            self.assertEqual(_session_row(conn, race["code"])["status"], "active")
+            visited = sorted(region_nodes("france-benelux"))[:11]
+            _maybe_start_closing(conn, session, user["id"], {"visited_nodes": visited})
+            self.assertEqual(_session_row(conn, race["code"])["status"], "closing")
+
+    def test_career_rewards_and_upgrades_apply_only_to_the_player_in_career(self):
+        from backend.services.career_service import buy_upgrade
+        from backend.services.session_service import _finalize_session, _session_row
+
+        with self.db.session() as conn:
+            user, session = self.start(conn)
+            conn.execute("UPDATE game_sessions SET round_number = 12 WHERE id = ?", (session["id"],))
+            conn.execute("UPDATE session_players SET victory_points = 60 WHERE session_id = ? AND user_id = ?", (session["id"], user["id"]))
+            _finalize_session(conn, _session_row(conn, session["code"]))
+            garage = career_overview(conn, user["id"])["garage"]
+            self.assertEqual(garage["coins"], 15 + 40 + 3 * 30)
+            with self.assertRaises(ApiError):
+                buy_upgrade(conn, user["id"], "inconnue")
+            buy_upgrade(conn, user["id"], "reservoir")
+            buy_upgrade(conn, user["id"], "tirelire")
+            garage = career_overview(conn, user["id"])["garage"]
+            self.assertEqual(garage["coins"], 145 - 60 - 50)
+            replay = start_event(conn, user["id"], "s1-premiere-course", random.Random(5))
+            me = replay["me"]
+            self.assertEqual((me["fuel_capacity"], me["fuel"], me["coins"]), (38, 38, 160))
+            for rival in (player for player in replay["players"] if player["is_bot"]):
+                self.assertEqual(rival["fuel_capacity"], 35)
+            classic = create_session(conn, user["id"], "Classique")
+            self.assertEqual(classic["me"]["fuel_capacity"], 35)
+
+    def test_upgrades_reduce_fuel_and_wear_on_the_road(self):
+        from backend.services.career_service import buy_upgrade
+
+        with self.db.session() as conn:
+            user, session = self.start(conn)
+            conn.execute("UPDATE career_profile SET coins = 1000 WHERE user_id = ?", (user["id"],))
+            for _ in range(2):
+                buy_upgrade(conn, user["id"], "moteur")
+                buy_upgrade(conn, user["id"], "carrosserie")
+            race = start_event(conn, user["id"], "s1-premiere-course", random.Random(6))
+            choose_starting_trajets(conn, user["id"], race["code"], [card["inventory_id"] for card in race["starting_trajet_choices"][:3]])
+            # Une route au départ de Paris, avec une case neutre où s'arrêter (pas d'effet de case).
+            region = region_nodes("france-benelux")
+            route, steps = next(
+                (item, case["index"])
+                for item in get_board_routes(conn)
+                if item["from_node_id"] == "PAR" and item["to_node_id"] in region
+                for case in item["cases"][1:-1]
+                if case["kind"] == "empty" and int(item["per_case"]["coins"]) == 0
+            )
+            conn.execute("UPDATE session_players SET dice_remaining = ?, turn_roll = ? WHERE session_id = ? AND user_id = ?", (steps, steps, race["id"], user["id"]))
+            before = conn.execute("SELECT fuel, durability FROM session_players WHERE session_id = ? AND user_id = ?", (race["id"], user["id"])).fetchone()
+            move_in_session(conn, user["id"], race["code"], route["to_node_id"], route["id"])
+            after = conn.execute("SELECT fuel, durability FROM session_players WHERE session_id = ? AND user_id = ?", (race["id"], user["id"])).fetchone()
+            normal_fuel = int(route["per_case"]["fuel"]) * steps
+            normal_wear = int(route["per_case"]["durability"]) * steps
+            self.assertLessEqual(before["fuel"] - after["fuel"], round(normal_fuel * 0.8))
+            self.assertLessEqual(before["durability"] - after["durability"], round(normal_wear * 0.7))
+
+    def test_win_records_stars_and_unlocks_progress(self):
+        with self.db.session() as conn:
+            user, session = self.start(conn)
+            conn.execute("UPDATE game_sessions SET round_number = 12 WHERE id = ?", (session["id"],))
+            conn.execute("UPDATE session_players SET victory_points = 60 WHERE session_id = ? AND user_id = ?", (session["id"], user["id"]))
+            from backend.services.session_service import _finalize_session, _session_row
+
+            _finalize_session(conn, _session_row(conn, session["code"]))
+            overview = career_overview(conn, user["id"])
+            event = overview["seasons"][0]["events"][0]
+            self.assertEqual(event["best_stars"], 3)
+            self.assertEqual(overview["total_stars"], 3)
+
+    def test_win_records_duels_and_race_summary(self):
+        from backend.services.session_service import _finalize_session, _session_row
+
+        with self.db.session() as conn:
+            user, session = self.start(conn)
+            conn.execute("UPDATE game_sessions SET round_number = 12 WHERE id = ?", (session["id"],))
+            conn.execute("UPDATE session_players SET victory_points = 60 WHERE session_id = ? AND user_id = ?", (session["id"], user["id"]))
+            _finalize_session(conn, _session_row(conn, session["code"]))
+            result = json.loads(_session_row(conn, session["code"])["career_result_json"])
+            self.assertEqual(result["rank"], 1)
+            self.assertEqual([rival["name"] for rival in result["rivals"]], ["Mamie Rallye", "Jojo Diesel"])
+            self.assertTrue(all(rival["beaten"] and rival["line"] for rival in result["rivals"]))
+            self.assertEqual(result["unlocked"]["id"], "s1-panne-de-reveil")
+            self.assertEqual(len(result["ranking"]), 3)
+            rivals = career_overview(conn, user["id"])["seasons"][0]["events"][0]["rivals"]
+            self.assertEqual({rival["name"]: rival["record"]["wins"] for rival in rivals}, {"Mamie Rallye": 1, "Jojo Diesel": 1})
+            self.assertTrue(all(rival["style"] and rival["intro"] for rival in rivals))
+
+    def test_rival_personality_applies_only_in_career(self):
+        from unittest import mock
+
+        from backend.services import bot_service
+        from backend.services.session_service import _session_row
+
+        seen = {}
+        original = bot_service._use_services
+
+        def capture(conn, bot_id, session, player, params, stats):
+            seen[session["id"]] = dict(params)
+            return original(conn, bot_id, session, player, params, stats)
+
+        with self.db.session() as conn, mock.patch.object(bot_service, "_use_services", side_effect=capture):
+            user, session = self.start(conn)
+            mamie = next(player for player in session["players"] if player["display_name"] == "Mamie Rallye")
+            conn.execute("UPDATE game_sessions SET current_turn_user_id = ? WHERE id = ?", (mamie["user_id"], session["id"]))
+            bot_service.play_bot_turn(conn, session["code"], random.Random(1))
+            self.assertEqual(seen[session["id"]]["repair_at"], 55)
+            self.assertGreater(seen[session["id"]]["road_weight"]["autoroute"], 1.0)
+            classic = create_session(conn, user["id"], "Classique")
+            bot_service.add_bot(conn, user["id"], classic["code"], "normal", random.Random(2), name="Mamie Rallye")
+            start_session(conn, user["id"], classic["code"])
+            row = _session_row(conn, classic["code"])
+            bot = conn.execute("SELECT user_id FROM session_players WHERE session_id = ? AND bot_level IS NOT NULL", (row["id"],)).fetchone()
+            conn.execute("UPDATE game_sessions SET current_turn_user_id = ? WHERE id = ?", (bot["user_id"], row["id"]))
+            bot_service.play_bot_turn(conn, classic["code"], random.Random(3))
+            self.assertNotIn("road_weight", seen[row["id"]])
+            self.assertEqual(seen[row["id"]]["repair_at"], 40)
+
+    def test_seasons_chain_and_finale_grants_rare_skin_once(self):
+        from backend.services.career_service import EVENTS, SEASONS
+        from backend.services.session_service import _finalize_session, _session_row
+        from backend.services.skin_service import list_skins
+
+        with self.db.session() as conn:
+            user = register(conn, "saisons@example.com", "password123", "Pilote")["user"]
+            self.assertEqual(len(SEASONS), 5)
+            overview = career_overview(conn, user["id"])
+            self.assertEqual([season["unlocked"] for season in overview["seasons"]], [True, False, False, False, False])
+            self.assertEqual(overview["max_stars"], 3 * len(EVENTS))
+            for event in EVENTS[:4]:
+                conn.execute("INSERT INTO career_progress (user_id, event_id, best_stars, plays) VALUES (?, ?, 1, 1)", (user["id"], event["id"]))
+            with self.assertRaises(ApiError):
+                start_event(conn, user["id"], "s2-col-de-montagne")
+            finale = start_event(conn, user["id"], "s1-finale", random.Random(7))
+            conn.execute("UPDATE session_players SET victory_points = 80 WHERE session_id = ? AND user_id = ?", (finale["id"], user["id"]))
+            _finalize_session(conn, _session_row(conn, finale["code"]))
+            result = json.loads(_session_row(conn, finale["code"])["career_result_json"])
+            self.assertEqual(result["reward_skin"]["slug"], "twingo-gordini")
+            self.assertEqual(result["unlocked"]["id"], "s2-col-de-montagne")
+            owned = [skin for skin in list_skins(conn, user["id"]) if skin["slug"] == "twingo-gordini"]
+            self.assertEqual(owned[0]["owned_count"], 1)
+            seasons = career_overview(conn, user["id"])["seasons"]
+            self.assertTrue(seasons[1]["unlocked"])
+            # Rejouer la finale ne redonne pas le skin.
+            again = start_event(conn, user["id"], "s1-finale", random.Random(8))
+            conn.execute("UPDATE session_players SET victory_points = 80 WHERE session_id = ? AND user_id = ?", (again["id"], user["id"]))
+            _finalize_session(conn, _session_row(conn, again["code"]))
+            self.assertIsNone(json.loads(_session_row(conn, again["code"])["career_result_json"])["reward_skin"])
+            owned = [skin for skin in list_skins(conn, user["id"]) if skin["slug"] == "twingo-gordini"]
+            self.assertEqual(owned[0]["owned_count"], 1)
+
+    def test_event_modifiers_apply_to_every_driver_and_stack_with_garage(self):
+        with self.db.session() as conn:
+            user = register(conn, "montagne@example.com", "password123", "Pilote")["user"]
+            self.unlock_all(conn, user["id"])
+            conn.execute("INSERT OR REPLACE INTO career_profile (user_id, coins, upgrades_json) VALUES (?, 0, ?)", (user["id"], json.dumps({"carrosserie": 2})))
+            race = start_event(conn, user["id"], "s2-col-de-montagne", random.Random(9))
+            self.assertTrue(set(race["region_nodes"]) <= region_nodes("alpes"))
+            rows = {row["user_id"]: row for row in conn.execute("SELECT user_id, wear_percent, bot_level FROM session_players WHERE session_id = ?", (race["id"],)).fetchall()}
+            self.assertEqual(rows[user["id"]]["wear_percent"], 98)
+            self.assertTrue(all(row["wear_percent"] == 140 for row in rows.values() if row["bot_level"]))
+            for card in race["starting_trajet_choices"]:
+                self.assertTrue(set(card["trajet"]["city_ids"]) <= region_nodes("alpes"))
+
+    def test_arcade_result_grants_stars_and_career_money(self):
+        from backend.services.career_service import record_arcade
+
+        with self.db.session() as conn:
+            user = register(conn, "arcade@example.com", "password123", "Pilote")["user"]
+            first = record_arcade(conn, user["id"], {"event_id": "arcade-s1", "won": True, "seconds": 70, "tows": 0})
+            self.assertEqual(first["stars"], [True, True, True])
+            self.assertEqual(first["reward"], 15 + 40 + 3 * 30)
+            again = record_arcade(conn, user["id"], {"event_id": "arcade-s1", "won": True, "seconds": 90, "tows": 1})
+            self.assertEqual((again["new_stars"], again["reward"], again["best_time"]), (0, 55, 70))
+            lost = record_arcade(conn, user["id"], {"won": False, "seconds": 120, "tows": 0})
+            self.assertEqual(lost["reward"], 15)
+            overview = career_overview(conn, user["id"])
+            self.assertEqual(overview["garage"]["coins"], 145 + 55 + 15)
+            self.assertEqual((overview["arcade"][0]["best_stars"], overview["arcade"][0]["plays"]), (3, 3))
+            # Les étoiles arcade ne débloquent pas les épreuves et ne comptent pas dans le total de la saison.
+            self.assertEqual(overview["total_stars"], 0)
+            with self.assertRaises(ApiError):
+                record_arcade(conn, user["id"], {"won": True, "seconds": 2})
 
 
 if __name__ == "__main__":

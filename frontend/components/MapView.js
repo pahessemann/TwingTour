@@ -95,7 +95,7 @@ function routeDirection(route, currentNodeId, nodesById, canAct, diceRemaining, 
   return `
     <button class="direction-button route-${route.road_type} ${risk ? "is-risky" : ""}" data-move-to="${targetNodeId}" data-route-id="${route.id}" ${canAct && diceRemaining ? "" : "disabled"} type="button">
       <strong>${nodeName(nodesById, targetNodeId)}</strong>
-      <span>${ROAD_LABEL[route.road_type] || route.road_type} · ${route.case_count} cases · ${route.fuel_cost} L${route.cost_coins ? " · " + route.cost_coins + " pièces" : ""}</span>
+      <span>${ROAD_LABEL[route.road_type] || route.road_type} · ${route.case_count} cases · ${route.fuel_cost} L${route.cost_coins ? " · " + route.cost_coins * (session?.toll_multiplier || 1) + " pièces" : ""}</span>
       ${riskLabel(risk)}
     </button>
   `;
@@ -262,7 +262,7 @@ function mapLeaderboard(session, skins) {
   const players = new Map((session?.players || []).map((player) => [String(player.user_id), player]));
   return `
     <aside class="map-leaderboard">
-      <span class="eyebrow">${session?.game_mode === "tour_europe" ? "Classement" : "Course aux " + target + " PV"}</span>
+      <span class="eyebrow">${session?.career ? "Épreuve · " + escapeHtml(session.career.title) + " · " + target + " PV" : session?.game_mode === "tour_europe" ? "Classement" : "Course aux " + target + " PV"}</span>
       <div class="map-leaderboard-list">
         ${rows.length ? rows.slice(0, 6).map((row, index) => {
           const player = players.get(String(row.user_id));
@@ -303,8 +303,9 @@ function selectedPanel(node, roads, boardRoutes, progression, cityStates, canAct
   const stationAvailable = isCurrent && (feature === "station" || node.is_capital);
   const garageAvailable = isCurrent && (feature === "garage" || node.is_capital);
   const fuel = Number(progression.fuel ?? 35);
-  const tankFull = fuel >= 35;
-  const fuelPrice = Math.max(6, Math.round((35 - fuel) * (payload.fuel_price || 38) / 35));
+  const capacity = Number(progression.fuel_capacity || 35);
+  const tankFull = fuel >= capacity;
+  const fuelPrice = Math.max(6, Math.round((capacity - fuel) * (payload.fuel_price || 38) / 35));
   const repairPrice = payload.repair_price || 26;
   const needsRepair = Boolean(progression.repairs_needed) || Number(progression.durability ?? 100) < 100;
   return `
@@ -445,7 +446,12 @@ export function MapView(map, progression, skins, selectedNodeId, zoom, cityState
   const zoomBand = zoomBandFor(zoom);
   const terrainTransform = `translate(${map.terrain_offset_x || 0} ${map.terrain_offset_y || 0}) scale(${map.terrain_scale_x || 1} ${map.terrain_scale_y || 1})`;
 
-  const reach = reachableSteps(map, progression, canAct);
+  // Épreuve de carrière : seules les routes de la région sont jouables.
+  const regionSet = session?.region_nodes?.length ? new Set(session.region_nodes) : null;
+  const playMap = regionSet
+    ? { ...map, board_routes: (map.board_routes || []).filter((route) => regionSet.has(route.from_node_id) && regionSet.has(route.to_node_id)) }
+    : map;
+  const reach = reachableSteps(playMap, progression, canAct);
   const tripRoutes = tripRouteIds(map, inventory, session?.id);
   const routeArt = (map.board_routes || []).map((route) => routeTiles(route, {
     layer: "overlay",
@@ -482,6 +488,7 @@ export function MapView(map, progression, skins, selectedNodeId, zoom, cityState
       visited: (progression.visited_nodes || []).includes(node.id),
       showLabel: node.is_capital || current || reachable || zoom >= 1.7,
       icon: NODE_TYPES[feature] || null,
+      outside: Boolean(regionSet && !regionSet.has(node.id)),
     });
   }).join("");
 
@@ -529,7 +536,7 @@ export function MapView(map, progression, skins, selectedNodeId, zoom, cityState
         </svg>
         ${mapLeaderboard(session, skins)}
         ${selectedPanel(selected, map.roads, map.board_routes || [], progression, cityStates, canAct, session, missionsCollapsed)}
-        ${dicePanel(map, progression, nodesById, canAct, session)}
+        ${dicePanel(playMap, progression, nodesById, canAct, session)}
       </div>
     </section>
   `;

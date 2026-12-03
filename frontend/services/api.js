@@ -120,6 +120,18 @@ export const api = {
   removeBot(sessionCode, botUserId) {
     return request("/api/sessions/remove-bot", { method: "POST", body: JSON.stringify({ session_code: sessionCode, bot_user_id: botUserId }) });
   },
+  career() {
+    return request("/api/career");
+  },
+  buyCareerUpgrade(upgradeId) {
+    return request("/api/career/upgrade", { method: "POST", body: JSON.stringify({ upgrade_id: upgradeId }) });
+  },
+  startCareerEvent(eventId) {
+    return request("/api/career/start", { method: "POST", body: JSON.stringify({ event_id: eventId }) });
+  },
+  careerArcade(result) {
+    return request("/api/career/arcade", { method: "POST", body: JSON.stringify(result) });
+  },
   startSession(sessionCode) {
     return request("/api/sessions/start", { method: "POST", body: JSON.stringify({ session_code: sessionCode }) });
   },
@@ -153,15 +165,3 @@ export const api = {
 };
 
 
-export function connectEvents(onEvent) {
-  const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-  const socket = new WebSocket(`${protocol}://${window.location.host}/ws/events`);
-  socket.addEventListener("message", (event) => {
-    try {
-      onEvent(JSON.parse(event.data));
-    } catch {
-      onEvent({ title: "Signal", body: event.data, severity: "info" });
-    }
-  });
-  return socket;
-}

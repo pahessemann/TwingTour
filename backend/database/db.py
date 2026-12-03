@@ -315,7 +315,54 @@ def apply_migrations(conn):
             "final_standings_json": "TEXT NOT NULL DEFAULT '[]'",
             "visibility": "TEXT NOT NULL DEFAULT 'private'",
             "game_mode": "TEXT NOT NULL DEFAULT 'classic'",
+            "region": "TEXT",
+            "career_event": "TEXT",
+            "victory_target": "INTEGER",
+            "career_result_json": "TEXT",
+            "objective": "TEXT",
+            "banned_roads_json": "TEXT",
+            "toll_multiplier": "INTEGER NOT NULL DEFAULT 1",
         },
+    )
+    ensure_columns(conn, "trajets", {"region": "TEXT"})
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS career_profile (
+            user_id INTEGER PRIMARY KEY,
+            coins INTEGER NOT NULL DEFAULT 0,
+            earned_total INTEGER NOT NULL DEFAULT 0,
+            upgrades_json TEXT NOT NULL DEFAULT '{}',
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS career_progress (
+            user_id INTEGER NOT NULL,
+            event_id TEXT NOT NULL,
+            best_stars INTEGER NOT NULL DEFAULT 0,
+            best_rounds INTEGER,
+            plays INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(user_id, event_id),
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS career_rivals (
+            user_id INTEGER NOT NULL,
+            rival TEXT NOT NULL,
+            wins INTEGER NOT NULL DEFAULT 0,
+            losses INTEGER NOT NULL DEFAULT 0,
+            last_won INTEGER,
+            last_event TEXT,
+            PRIMARY KEY(user_id, rival),
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+        """
     )
     ensure_columns(
         conn,
@@ -334,6 +381,10 @@ def apply_migrations(conn):
             "trajet_draws_short": "INTEGER NOT NULL DEFAULT 0",
             "bot_level": "TEXT",
             "last_interaction_turn": "INTEGER NOT NULL DEFAULT 0",
+            "tow_count": "INTEGER NOT NULL DEFAULT 0",
+            "fuel_capacity": "INTEGER NOT NULL DEFAULT 35",
+            "wear_percent": "INTEGER NOT NULL DEFAULT 100",
+            "fuel_percent": "INTEGER NOT NULL DEFAULT 100",
         },
     )
     ensure_columns(
@@ -342,6 +393,7 @@ def apply_migrations(conn):
         {
             "session_id": "INTEGER",
             "quantity": "INTEGER NOT NULL DEFAULT 1",
+            "visited_since_json": "TEXT",
         },
     )
     ensure_columns(
